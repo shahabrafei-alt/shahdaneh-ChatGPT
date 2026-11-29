@@ -149,7 +149,7 @@ jobs:
       # ========================================
 
       - name: Upload native platform files
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: shahdaneh-mobile-platforms
           path: ${{ runner.temp }}/shahdaneh-mobile-platforms.zip
