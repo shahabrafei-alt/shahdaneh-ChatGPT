@@ -10,7 +10,13 @@ permissions:
   contents: read
 
 jobs:
-  test:
+
+  # ==========================================
+  # BACKEND BUILD AND TESTS
+  # ==========================================
+
+  backend:
+    name: Backend Build and Tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -30,6 +36,7 @@ jobs:
           --health-retries 10
 
     steps:
+
       - name: Checkout repository
         uses: actions/checkout@v6
 
@@ -53,6 +60,10 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      # ======================================
+      # DATABASE MIGRATIONS
+      # ======================================
+
       - name: Apply all database migrations
         working-directory: shahdaneh_step2/shahdaneh
         env:
@@ -70,6 +81,7 @@ jobs:
           )
 
           for file in "${migrations[@]}"; do
+
             test -f "$file"
 
             echo "Applying migration: $file"
@@ -81,7 +93,12 @@ jobs:
               -U shahdaneh_test \
               -d shahdaneh_test \
               -f "$file"
+
           done
+
+      # ======================================
+      # BACKEND BUILD
+      # ======================================
 
       - name: Build solution
         id: build
@@ -90,6 +107,10 @@ jobs:
           dotnet build Shahdaneh.sln \
             --configuration Release
 
+      # ======================================
+      # UNIT TESTS
+      # ======================================
+
       - name: Run unit tests
         working-directory: shahdaneh_step2/shahdaneh
         run: |
@@ -97,6 +118,10 @@ jobs:
             --project tests/Shahdaneh.UnitTests/Shahdaneh.UnitTests.csproj \
             --configuration Release \
             --no-build
+
+      # ======================================
+      # INTEGRATION TESTS
+      # ======================================
 
       - name: Run integration tests
         working-directory: shahdaneh_step2/shahdaneh
@@ -107,3 +132,86 @@ jobs:
             --project tests/Shahdaneh.IntegrationTests/Shahdaneh.IntegrationTests.csproj \
             --configuration Release \
             --no-build
+
+
+  # ==========================================
+  # MOBILE FLUTTER CHECKS
+  # ==========================================
+
+  mobile:
+    name: Mobile Flutter Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Extract project
+        run: |
+          set -euo pipefail
+
+          test -f shahdaneh_step2.zip
+
+          unzip -q shahdaneh_step2.zip
+
+          test -f shahdaneh_step2/shahdaneh/apps/mobile/pubspec.yaml
+
+      # ======================================
+      # VERIFY BIOMETRIC DEPENDENCIES
+      # ======================================
+
+      - name: Verify Flutter dependencies
+        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
+        run: |
+          set -euo pipefail
+
+          grep -Eq '^[[:space:]]+local_auth:[[:space:]]+\^3\.0\.2' pubspec.yaml
+
+          grep -Eq '^[[:space:]]+flutter_secure_storage:[[:space:]]+\^11\.2\.0' pubspec.yaml
+
+          echo "Biometric dependencies verified."
+
+      # ======================================
+      # INSTALL FLUTTER
+      # ======================================
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2.23.0
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      - name: Show Flutter version
+        run: flutter --version
+
+      # ======================================
+      # INSTALL DEPENDENCIES
+      # ======================================
+
+      - name: Get Flutter dependencies
+        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
+        run: flutter pub get
+
+      # ======================================
+      # FLUTTER CODE ANALYSIS
+      # ======================================
+
+      - name: Analyze Flutter source
+        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
+        run: flutter analyze
+
+      # ======================================
+      # FLUTTER TESTS
+      # ======================================
+
+      - name: Run Flutter tests
+        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
+        run: |
+          if [ -d test ] && find test -name '*_test.dart' -print -quit | grep -q .; then
+            flutter test
+          else
+            echo "No Flutter tests have been added yet. Skipping."
+          fi
