@@ -1,0 +1,72 @@
+name: Build and Test
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # Temporary database, deleted after each run.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: shahdaneh_test
+          POSTGRES_USER: shahdaneh_test
+          POSTGRES_PASSWORD: ci_temporary_only
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U shahdaneh_test -d shahdaneh_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Download repository
+        uses: actions/checkout@v6
+
+      - name: Extract project
+        run: unzip -q shahdaneh_step2.zip
+
+      - name: Install .NET 10
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Apply migrations to temporary test database
+        working-directory: shahdaneh
+        env:
+          PGPASSWORD: ci_temporary_only
+        run: |
+          for file in \
+            database/migrations/identity/001_identity_schema.sql \
+            database/migrations/identity/002_single_active_session.sql \
+            database/migrations/business/003_business_schema.sql
+          do
+            psql -v ON_ERROR_STOP=1 -h localhost -p 5433 \
+              -U shahdaneh_test -d shahdaneh_test -f "$file"
+          done
+
+      - name: Build
+        id: build
+        working-directory: shahdaneh
+        run: dotnet build Shahdaneh.sln --configuration Release
+
+      - name: Unit tests
+        working-directory: shahdaneh
+        run: dotnet run --project tests/Shahdaneh.UnitTests --configuration Release --no-build
+
+      - name: Integration tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: shahdaneh
+        env:
+          SHAHDANEH_TEST_POSTGRESQL: Host=localhost;Port=5433;Database=shahdaneh_test;Username=shahdaneh_test;Password=ci_temporary_only
+        run: dotnet run --project tests/Shahdaneh.IntegrationTests --configuration Release --no-build
