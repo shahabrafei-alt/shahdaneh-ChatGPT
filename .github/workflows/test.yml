@@ -1,3 +1,4 @@
+
 name: Build and Test
 
 on:
@@ -11,9 +12,8 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
 
-    # Temporary database, deleted after each run.
     services:
       postgres:
         image: postgres:18
@@ -30,43 +30,80 @@ jobs:
           --health-retries 10
 
     steps:
-      - name: Download repository
+      - name: Checkout repository
         uses: actions/checkout@v6
 
       - name: Extract project
-        run: unzip -q shahdaneh_step2.zip
+        run: |
+          set -euo pipefail
+
+          test -f shahdaneh_step2.zip
+
+          unzip -q shahdaneh_step2.zip
+
+          test -f shahdaneh_step2/shahdaneh/Shahdaneh.sln
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
 
       - name: Install .NET 10
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
 
-      - name: Apply migrations to temporary test database
-        working-directory: shahdaneh
+      - name: Apply all database migrations
+        working-directory: shahdaneh_step2/shahdaneh
         env:
           PGPASSWORD: ci_temporary_only
         run: |
-          for file in \
-            database/migrations/identity/001_identity_schema.sql \
-            database/migrations/identity/002_single_active_session.sql \
+          set -euo pipefail
+
+          migrations=(
+            database/migrations/identity/001_identity_schema.sql
+            database/migrations/identity/002_single_active_session.sql
             database/migrations/business/003_business_schema.sql
-          do
-            psql -v ON_ERROR_STOP=1 -h localhost -p 5433 \
-              -U shahdaneh_test -d shahdaneh_test -f "$file"
+            database/migrations/identity/004_refresh_tokens.sql
+            database/migrations/identity/005_user_management.sql
+            database/migrations/identity/006_session_client_type.sql
+          )
+
+          for file in "${migrations[@]}"; do
+            test -f "$file"
+
+            echo "Applying migration: $file"
+
+            psql \
+              -v ON_ERROR_STOP=1 \
+              -h localhost \
+              -p 5433 \
+              -U shahdaneh_test \
+              -d shahdaneh_test \
+              -f "$file"
           done
 
-      - name: Build
+      - name: Build solution
         id: build
-        working-directory: shahdaneh
-        run: dotnet build Shahdaneh.sln --configuration Release
+        working-directory: shahdaneh_step2/shahdaneh
+        run: |
+          dotnet build Shahdaneh.sln \
+            --configuration Release
 
-      - name: Unit tests
-        working-directory: shahdaneh
-        run: dotnet run --project tests/Shahdaneh.UnitTests --configuration Release --no-build
+      - name: Run unit tests
+        working-directory: shahdaneh_step2/shahdaneh
+        run: |
+          dotnet run \
+            --project tests/Shahdaneh.UnitTests/Shahdaneh.UnitTests.csproj \
+            --configuration Release \
+            --no-build
 
-      - name: Integration tests
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        working-directory: shahdaneh
+      - name: Run integration tests
+        working-directory: shahdaneh_step2/shahdaneh
         env:
           SHAHDANEH_TEST_POSTGRESQL: Host=localhost;Port=5433;Database=shahdaneh_test;Username=shahdaneh_test;Password=ci_temporary_only
-        run: dotnet run --project tests/Shahdaneh.IntegrationTests --configuration Release --no-build
+        run: |
+          dotnet run \
+            --project tests/Shahdaneh.IntegrationTests/Shahdaneh.IntegrationTests.csproj \
+            --configuration Release \
+            --no-build
