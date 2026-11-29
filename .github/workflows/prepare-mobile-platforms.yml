@@ -1,0 +1,157 @@
+
+name: Prepare Mobile Native Platforms
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    name: Generate Android and iOS
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Extract project
+        run: |
+          set -euo pipefail
+
+          test -f shahdaneh_step2.zip
+
+          unzip -q shahdaneh_step2.zip
+
+          test -f shahdaneh_step2/shahdaneh/apps/mobile/pubspec.yaml
+          test -f shahdaneh_step2/shahdaneh/apps/mobile/lib/main.dart
+
+          test -f shahdaneh_step2/shahdaneh/apps/mobile/lib/auth/biometric_auth_service.dart
+          test -f shahdaneh_step2/shahdaneh/apps/mobile/test/auth/biometric_auth_service_test.dart
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2.23.0
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      # ========================================
+      # GENERATE NATIVE PLATFORM PROJECTS
+      # ========================================
+
+      - name: Generate Android and iOS folders
+        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
+        run: |
+          set -euo pipefail
+
+          if [ -d android ] || [ -d ios ]; then
+            echo "Native platform folders already exist."
+            echo "Refusing to overwrite existing native projects."
+            exit 1
+          fi
+
+          BACKUP_DIR="$(mktemp -d)"
+
+          cp pubspec.yaml "$BACKUP_DIR/pubspec.yaml"
+          cp -a lib "$BACKUP_DIR/lib"
+          cp -a test "$BACKUP_DIR/test"
+
+          if [ -f pubspec.lock ]; then
+            cp pubspec.lock "$BACKUP_DIR/pubspec.lock"
+          fi
+
+          flutter create \
+            --platforms=android,ios \
+            --org com.shahdaneh \
+            --project-name shahdaneh_mobile \
+            --no-pub \
+            .
+
+          # Restore the existing application source.
+          cp "$BACKUP_DIR/pubspec.yaml" pubspec.yaml
+
+          rm -rf lib
+          cp -a "$BACKUP_DIR/lib" lib
+
+          rm -rf test
+          cp -a "$BACKUP_DIR/test" test
+
+          if [ -f "$BACKUP_DIR/pubspec.lock" ]; then
+            cp "$BACKUP_DIR/pubspec.lock" pubspec.lock
+          fi
+
+          test -d android
+          test -d ios
+          test -f .metadata
+
+      # ========================================
+      # VALIDATE GENERATED PROJECT
+      # ========================================
+
+      - name: Get Flutter dependencies
+        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
+        run: flutter pub get
+
+      - name: Analyze Flutter source
+        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
+        run: flutter analyze
+
+      - name: Run Flutter tests
+        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
+        run: flutter test
+
+      # ========================================
+      # PACKAGE NATIVE PROJECT FILES
+      # ========================================
+
+      - name: Package generated platform files
+        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
+        run: |
+          set -euo pipefail
+
+          OUTPUT="$RUNNER_TEMP/shahdaneh-mobile-platforms"
+
+          mkdir -p "$OUTPUT"
+
+          cp -a android ios .metadata "$OUTPUT/"
+
+          cat > "$OUTPUT/README.txt" <<'EOF'
+          Shahdaneh Mobile Native Platforms
+
+          Generated using Flutter 3.50.1.
+
+          Included:
+          - android/
+          - ios/
+          - .metadata
+
+          Organization prefix: com.shahdaneh
+          Flutter project name: shahdaneh_mobile
+
+          These files must be copied into:
+          apps/mobile/
+
+          Do not replace the existing lib/, test/
+          or pubspec.yaml files.
+          EOF
+
+          cd "$RUNNER_TEMP"
+
+          zip -qr shahdaneh-mobile-platforms.zip \
+            shahdaneh-mobile-platforms
+
+      # ========================================
+      # UPLOAD DOWNLOADABLE ARTIFACT
+      # ========================================
+
+      - name: Upload native platform files
+        uses: actions/upload-artifact@v4
+        with:
+          name: shahdaneh-mobile-platforms
+          path: ${{ runner.temp }}/shahdaneh-mobile-platforms.zip
+          if-no-files-found: error
+          retention-days: 14
