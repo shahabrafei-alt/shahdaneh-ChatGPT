@@ -9,12 +9,11 @@ permissions:
 
 jobs:
   generate:
-    name: Generate Android and iOS
+    name: Generate and Validate Mobile Platforms
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
 
     steps:
-
       - name: Checkout repository
         uses: actions/checkout@v6
 
@@ -23,14 +22,11 @@ jobs:
           set -euo pipefail
 
           test -f shahdaneh_step2.zip
-
           unzip -q shahdaneh_step2.zip
 
           test -f shahdaneh_step2/shahdaneh/apps/mobile/pubspec.yaml
           test -f shahdaneh_step2/shahdaneh/apps/mobile/lib/main.dart
-
           test -f shahdaneh_step2/shahdaneh/apps/mobile/lib/auth/biometric_auth_service.dart
-          test -f shahdaneh_step2/shahdaneh/apps/mobile/test/auth/biometric_auth_service_test.dart
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2.23.0
@@ -39,29 +35,29 @@ jobs:
           channel: stable
           cache: true
 
-      # ========================================
-      # GENERATE NATIVE PLATFORM PROJECTS
-      # ========================================
+      # =========================================
+      # GENERATE NATIVE PROJECTS
+      # =========================================
 
-      - name: Generate Android and iOS folders
+      - name: Generate Android and iOS projects
         working-directory: shahdaneh_step2/shahdaneh/apps/mobile
         run: |
           set -euo pipefail
 
           if [ -d android ] || [ -d ios ]; then
-            echo "Native platform folders already exist."
-            echo "Refusing to overwrite existing native projects."
+            echo "Native projects already exist."
+            echo "Refusing to overwrite them."
             exit 1
           fi
 
-          BACKUP_DIR="$(mktemp -d)"
+          BACKUP="$(mktemp -d)"
 
-          cp pubspec.yaml "$BACKUP_DIR/pubspec.yaml"
-          cp -a lib "$BACKUP_DIR/lib"
-          cp -a test "$BACKUP_DIR/test"
+          cp pubspec.yaml "$BACKUP/pubspec.yaml"
+          cp -a lib "$BACKUP/lib"
+          cp -a test "$BACKUP/test"
 
           if [ -f pubspec.lock ]; then
-            cp pubspec.lock "$BACKUP_DIR/pubspec.lock"
+            cp pubspec.lock "$BACKUP/pubspec.lock"
           fi
 
           flutter create \
@@ -71,30 +67,214 @@ jobs:
             --no-pub \
             .
 
-          # Restore the existing application source.
-          cp "$BACKUP_DIR/pubspec.yaml" pubspec.yaml
+          cp "$BACKUP/pubspec.yaml" pubspec.yaml
 
-          rm -rf lib
-          cp -a "$BACKUP_DIR/lib" lib
+          rm -rf lib test
 
-          rm -rf test
-          cp -a "$BACKUP_DIR/test" test
+          cp -a "$BACKUP/lib" lib
+          cp -a "$BACKUP/test" test
 
-          if [ -f "$BACKUP_DIR/pubspec.lock" ]; then
-            cp "$BACKUP_DIR/pubspec.lock" pubspec.lock
+          if [ -f "$BACKUP/pubspec.lock" ]; then
+            cp "$BACKUP/pubspec.lock" pubspec.lock
           fi
 
-          test -d android
-          test -d ios
-          test -f .metadata
+      # =========================================
+      # APPLY ANDROID AND IOS CONFIGURATION
+      # =========================================
 
-      # ========================================
-      # VALIDATE GENERATED PROJECT
-      # ========================================
+      - name: Configure biometric native platforms
+        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import plistlib
+          import re
+          import xml.etree.ElementTree as ET
+
+          root = Path(".")
+
+          android_ns = (
+              "http://schemas.android.com/apk/res/android"
+          )
+
+          ET.register_namespace("android", android_ns)
+
+          # AndroidManifest.xml
+          manifest = (
+              root /
+              "android/app/src/main/AndroidManifest.xml"
+          )
+
+          tree = ET.parse(manifest)
+          manifest_root = tree.getroot()
+
+          permission_name = (
+              "{" + android_ns + "}name"
+          )
+
+          permissions = manifest_root.findall(
+              "uses-permission"
+          )
+
+          already_present = any(
+              item.get(permission_name) ==
+              "android.permission.USE_BIOMETRIC"
+              for item in permissions
+          )
+
+          if not already_present:
+              permission = ET.Element(
+                  "uses-permission",
+                  {
+                      permission_name:
+                      "android.permission.USE_BIOMETRIC"
+                  }
+              )
+
+              manifest_root.insert(0, permission)
+
+          application = manifest_root.find("application")
+
+          if application is None:
+              raise RuntimeError(
+                  "Android application element not found."
+              )
+
+          application.set(
+              "{" + android_ns + "}label",
+              "شاهدانه"
+          )
+
+          tree.write(
+              manifest,
+              encoding="utf-8",
+              xml_declaration=True
+          )
+
+          # MainActivity.kt
+          kotlin_root = (
+              root / "android/app/src/main/kotlin"
+          )
+
+          activities = list(
+              kotlin_root.rglob("MainActivity.kt")
+          )
+
+          if len(activities) != 1:
+              raise RuntimeError(
+                  "Expected exactly one MainActivity.kt."
+              )
+
+          activity = activities[0]
+
+          package_name = ".".join(
+              activity.parent.relative_to(
+                  kotlin_root
+              ).parts
+          )
+
+          activity.write_text(
+              f"""package {package_name}
+
+          import io.flutter.embedding.android.FlutterFragmentActivity
+
+          class MainActivity : FlutterFragmentActivity()
+          """,
+              encoding="utf-8"
+          )
+
+          # Android AppCompat dependency
+          gradle_file = (
+              root / "android/app/build.gradle.kts"
+          )
+
+          gradle = gradle_file.read_text(
+              encoding="utf-8"
+          )
+
+          appcompat_dependency = (
+              'implementation("androidx.appcompat:appcompat:1.8.0")'
+          )
+
+          if appcompat_dependency not in gradle:
+              gradle += (
+                  "\n\ndependencies {\n"
+                  f"    {appcompat_dependency}\n"
+                  "}\n"
+              )
+
+          gradle_file.write_text(
+              gradle,
+              encoding="utf-8"
+          )
+
+          # Android LaunchTheme
+          for styles_file in [
+              root / "android/app/src/main/res/values/styles.xml",
+              root / "android/app/src/main/res/values-night/styles.xml",
+          ]:
+
+              content = styles_file.read_text(
+                  encoding="utf-8"
+              )
+
+              updated, count = re.subn(
+                  r'(<style\s+name="LaunchTheme"\s+parent=")[^"]+(")',
+                  r'\1Theme.AppCompat.DayNight\2',
+                  content,
+                  count=1
+              )
+
+              if count != 1:
+                  raise RuntimeError(
+                      f"LaunchTheme not found in {styles_file}"
+                  )
+
+              styles_file.write_text(
+                  updated,
+                  encoding="utf-8"
+              )
+
+          # iOS Info.plist
+          info_plist = (
+              root / "ios/Runner/Info.plist"
+          )
+
+          with info_plist.open("rb") as file:
+              plist = plistlib.load(file)
+
+          plist["CFBundleDisplayName"] = "شاهدانه"
+
+          plist["NSFaceIDUsageDescription"] = (
+              "برای ورود امن به حساب شاهدانه، "
+              "از Face ID استفاده می‌شود."
+          )
+
+          with info_plist.open("wb") as file:
+              plistlib.dump(
+                  plist,
+                  file,
+                  fmt=plistlib.FMT_XML,
+                  sort_keys=False
+              )
+
+          print("Android biometric configuration completed.")
+          print("iOS Face ID configuration completed.")
+          PY
+
+      # =========================================
+      # INSTALL DEPENDENCIES
+      # =========================================
 
       - name: Get Flutter dependencies
         working-directory: shahdaneh_step2/shahdaneh/apps/mobile
         run: flutter pub get
+
+      # =========================================
+      # ANALYZE AND TEST
+      # =========================================
 
       - name: Analyze Flutter source
         working-directory: shahdaneh_step2/shahdaneh/apps/mobile
@@ -104,11 +284,19 @@ jobs:
         working-directory: shahdaneh_step2/shahdaneh/apps/mobile
         run: flutter test
 
-      # ========================================
-      # PACKAGE NATIVE PROJECT FILES
-      # ========================================
+      # =========================================
+      # BUILD ANDROID
+      # =========================================
 
-      - name: Package generated platform files
+      - name: Build Android APK
+        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
+        run: flutter build apk --debug
+
+      # =========================================
+      # PREPARE CLEAN ARTIFACT
+      # =========================================
+
+      - name: Package native projects
         working-directory: shahdaneh_step2/shahdaneh/apps/mobile
         run: |
           set -euo pipefail
@@ -119,39 +307,65 @@ jobs:
 
           cp -a android ios .metadata "$OUTPUT/"
 
-          cat > "$OUTPUT/README.txt" <<'EOF'
-          Shahdaneh Mobile Native Platforms
+          # Remove machine-specific Flutter paths.
+          rm -f "$OUTPUT/android/local.properties"
 
-          Generated using Flutter 3.50.1.
+          # Remove generated Android plugin registrant.
+          rm -f "$OUTPUT/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java"
+
+          # Remove generated iOS files.
+          rm -rf "$OUTPUT/ios/Flutter/ephemeral"
+
+          rm -f \
+            "$OUTPUT/ios/Flutter/Generated.xcconfig" \
+            "$OUTPUT/ios/Flutter/flutter_export_environment.sh" \
+            "$OUTPUT/ios/Runner/GeneratedPluginRegistrant.m" \
+            "$OUTPUT/ios/Runner/GeneratedPluginRegistrant.h"
+
+          cat > "$OUTPUT/README.txt" <<'EOF'
+          SHAHDANEEH MOBILE NATIVE PLATFORMS
+
+          Generated with Flutter 3.50.1.
 
           Included:
-          - android/
-          - ios/
-          - .metadata
+          - Android native project
+          - iOS native project
+          - Flutter metadata
 
-          Organization prefix: com.shahdaneh
-          Flutter project name: shahdaneh_mobile
+          Biometric configuration:
+          - Android USE_BIOMETRIC permission
+          - FlutterFragmentActivity
+          - AppCompat biometric dialog theme
+          - iOS Face ID usage description
 
-          These files must be copied into:
+          Organization: com.shahdaneh
+
+          Copy android/, ios/ and .metadata into:
           apps/mobile/
 
-          Do not replace the existing lib/, test/
-          or pubspec.yaml files.
+          Do not overwrite:
+          - pubspec.yaml
+          - lib/
+          - test/
+
+          Machine-specific and generated files were intentionally
+          excluded. Run flutter pub get before building the app.
+
+          The Android debug APK build was validated in CI.
+          iOS native compilation has not yet been validated.
           EOF
 
-          cd "$RUNNER_TEMP"
+          test ! -f "$OUTPUT/android/local.properties"
+          test ! -d "$OUTPUT/ios/Flutter/ephemeral"
 
-          zip -qr shahdaneh-mobile-platforms.zip \
-            shahdaneh-mobile-platforms
-
-      # ========================================
-      # UPLOAD DOWNLOADABLE ARTIFACT
-      # ========================================
+      # =========================================
+      # UPLOAD ARTIFACT
+      # =========================================
 
       - name: Upload native platform files
         uses: actions/upload-artifact@v7.0.2
         with:
           name: shahdaneh-mobile-platforms
-          path: ${{ runner.temp }}/shahdaneh-mobile-platforms.zip
+          path: ${{ runner.temp }}/shahdaneh-mobile-platforms/
           if-no-files-found: error
           retention-days: 14
