@@ -1,10 +1,15 @@
 
 import { NextRequest, NextResponse } from "next/server";
+import {
+  clearAuthCookies,
+  getAccessToken,
+} from "@/lib/auth-cookies";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
   const apiBaseUrl = process.env.API_BASE_URL;
+  const accessToken = getAccessToken(request);
 
   if (!apiBaseUrl) {
     return NextResponse.json(
@@ -13,12 +18,12 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const authorization = request.headers.get("Authorization");
-
-  if (!authorization?.startsWith("Bearer ")) {
-    return NextResponse.json(
-      { message: "نشست کاربری معتبر نیست." },
-      { status: 401 }
+  if (!accessToken) {
+    return clearAuthCookies(
+      NextResponse.json(
+        { message: "نشست کاربری معتبر نیست." },
+        { status: 401 }
+      )
     );
   }
 
@@ -40,7 +45,7 @@ export async function POST(request: NextRequest) {
       {
         method: "POST",
         headers: {
-          Authorization: authorization,
+          Authorization: `Bearer ${accessToken}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -51,9 +56,13 @@ export async function POST(request: NextRequest) {
       }
     );
 
+    if (response.status === 204) {
+      return clearAuthCookies(new NextResponse(null, { status: 204 }));
+    }
+
     const responseBody = await response.text();
 
-    return new Response(responseBody || null, {
+    return new NextResponse(responseBody || null, {
       status: response.status,
       headers: {
         "Cache-Control": "no-store",
