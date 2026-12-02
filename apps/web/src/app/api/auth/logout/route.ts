@@ -1,0 +1,54 @@
+
+import { NextRequest, NextResponse } from "next/server";
+
+export const dynamic = "force-dynamic";
+
+export async function POST(request: NextRequest) {
+  const apiBaseUrl = process.env.API_BASE_URL;
+
+  if (!apiBaseUrl) {
+    return NextResponse.json(
+      { message: "تنظیم آدرس سرور API انجام نشده است." },
+      { status: 500 }
+    );
+  }
+
+  const authorization = request.headers.get("Authorization");
+
+  if (!authorization?.startsWith("Bearer ")) {
+    return NextResponse.json(
+      { message: "نشست کاربری معتبر نیست." },
+      { status: 401 }
+    );
+  }
+
+  try {
+    const response = await fetch(
+      `${apiBaseUrl.replace(/\/+$/, "")}/api/v1/auth/logout`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: authorization,
+        },
+        cache: "no-store",
+      }
+    );
+
+    const responseBody = await response.text();
+
+    return new Response(responseBody || null, {
+      status: response.status,
+      headers: {
+        "Cache-Control": "no-store",
+        ...(response.headers.get("Content-Type")
+          ? { "Content-Type": response.headers.get("Content-Type")! }
+          : {}),
+      },
+    });
+  } catch {
+    return NextResponse.json(
+      { message: "ارتباط با سرور برقرار نشد. دوباره تلاش کنید." },
+      { status: 502 }
+    );
+  }
+}
