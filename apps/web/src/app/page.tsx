@@ -1,4 +1,7 @@
 
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+
 const dashboardItems = [
   { title: "خرید", description: "ثبت و مدیریت خریدها", icon: "🛒" },
   { title: "فروش", description: "ثبت و مدیریت فروش‌ها", icon: "🧾" },
@@ -14,7 +17,16 @@ const secondaryItems = [
   { title: "گزارش‌ها", icon: "📈" },
 ];
 
-export default function HomePage() {
+export const dynamic = "force-dynamic";
+
+export default async function HomePage() {
+  const cookieStore = await cookies();
+  const accessToken = cookieStore.get("shahdaneh_access")?.value;
+
+  if (!accessToken) {
+    redirect("/login");
+  }
+
   return (
     <main className="dashboard">
       <header className="dashboard-header">
