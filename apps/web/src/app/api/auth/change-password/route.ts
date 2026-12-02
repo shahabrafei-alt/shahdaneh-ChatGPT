@@ -56,11 +56,19 @@ export async function POST(request: NextRequest) {
       }
     );
 
-    if (response.status === 204) {
-      return clearAuthCookies(new NextResponse(null, { status: 204 }));
-    }
-
     const responseBody = await response.text();
+
+    if (response.ok) {
+      const successResponse = new NextResponse(
+        responseBody || null,
+        {
+          status: response.status,
+          headers: { "Cache-Control": "no-store" },
+        }
+      );
+
+      return clearAuthCookies(successResponse);
+    }
 
     return new NextResponse(responseBody || null, {
       status: response.status,
