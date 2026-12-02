@@ -1,10 +1,15 @@
 
 import { NextRequest, NextResponse } from "next/server";
+import {
+  clearAuthCookies,
+  getAccessToken,
+} from "@/lib/auth-cookies";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
   const apiBaseUrl = process.env.API_BASE_URL;
+  const accessToken = getAccessToken(request);
 
   if (!apiBaseUrl) {
     return NextResponse.json(
@@ -13,12 +18,12 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const authorization = request.headers.get("Authorization");
-
-  if (!authorization?.startsWith("Bearer ")) {
-    return NextResponse.json(
-      { message: "نشست کاربری معتبر نیست." },
-      { status: 401 }
+  if (!accessToken) {
+    return clearAuthCookies(
+      NextResponse.json(
+        { message: "نشست کاربری معتبر نیست." },
+        { status: 401 }
+      )
     );
   }
 
@@ -28,23 +33,41 @@ export async function POST(request: NextRequest) {
       {
         method: "POST",
         headers: {
-          Authorization: authorization,
+          Authorization: `Bearer ${accessToken}`,
         },
         cache: "no-store",
       }
     );
 
-    const responseBody = await response.text();
+    if (!response.ok) {
+      const responseBody = await response.text();
 
-    return new Response(responseBody || null, {
-      status: response.status,
-      headers: {
-        "Cache-Control": "no-store",
-        ...(response.headers.get("Content-Type")
-          ? { "Content-Type": response.headers.get("Content-Type")! }
-          : {}),
-      },
-    });
+      const errorResponse = new NextResponse(responseBody || null, {
+        status: response.status,
+        headers: {
+          "Cache-Control": "no-store",
+          ...(response.headers.get("Content-Type")
+            ? { "Content-Type": response.headers.get("Content-Type")! }
+            : {}),
+        },
+      });
+
+      if (response.status === 401) {
+        return clearAuthCookies(errorResponse);
+      }
+
+      return errorResponse;
+    }
+
+    return clearAuthCookies(
+      NextResponse.json(
+        { message: "خروج از حساب با موفقیت انجام شد." },
+        {
+          status: 200,
+          headers: { "Cache-Control": "no-store" },
+        }
+      )
+    );
   } catch {
     return NextResponse.json(
       { message: "ارتباط با سرور برقرار نشد. دوباره تلاش کنید." },
