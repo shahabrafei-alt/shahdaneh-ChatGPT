@@ -1,5 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
+import { setAuthCookies } from "@/lib/auth-cookies";
 
 export const dynamic = "force-dynamic";
 
@@ -28,16 +29,54 @@ export async function POST(request: NextRequest) {
       }
     );
 
-    const responseBody = await response.text();
+    const result = await response.json();
 
-    return new Response(responseBody, {
-      status: response.status,
-      headers: {
-        "Content-Type":
-          response.headers.get("Content-Type") ?? "application/json",
-        "Cache-Control": "no-store",
+    if (!response.ok) {
+      return NextResponse.json(result, {
+        status: response.status,
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
+
+    const {
+      accessToken,
+      expiresAtUtc,
+      refreshToken,
+      refreshTokenExpiresAtUtc,
+      mustChangePassword,
+    } = result;
+
+    if (
+      typeof accessToken !== "string" ||
+      typeof refreshToken !== "string" ||
+      typeof mustChangePassword !== "boolean" ||
+      !Number.isFinite(Date.parse(expiresAtUtc)) ||
+      !Number.isFinite(Date.parse(refreshTokenExpiresAtUtc))
+    ) {
+      return NextResponse.json(
+        { message: "پاسخ سرور برای ورود معتبر نیست." },
+        { status: 502 }
+      );
+    }
+
+    const secureResponse = NextResponse.json(
+      {
+        mustChangePassword,
+        expiresAtUtc,
       },
-    });
+      {
+        status: 200,
+        headers: { "Cache-Control": "no-store" },
+      }
+    );
+
+    return setAuthCookies(
+      secureResponse,
+      accessToken,
+      expiresAtUtc,
+      refreshToken,
+      refreshTokenExpiresAtUtc
+    );
   } catch {
     return NextResponse.json(
       { message: "ارتباط با سرور برقرار نشد. دوباره تلاش کنید." },
