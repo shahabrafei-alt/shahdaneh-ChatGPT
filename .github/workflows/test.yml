@@ -78,6 +78,11 @@ jobs:
             database/migrations/identity/004_refresh_tokens.sql
             database/migrations/identity/005_user_management.sql
             database/migrations/identity/006_session_client_type.sql
+            database/migrations/inventory/007_products_schema.sql
+            database/migrations/inventory/008_inventory_ledger.sql
+            database/migrations/currencies/009_currency_schema.sql
+            database/migrations/currencies/010_currency_exchange_rate_audit.sql
+            database/migrations/inventory/011_inventory_currency_snapshot.sql
           )
 
           for file in "${migrations[@]}"; do
