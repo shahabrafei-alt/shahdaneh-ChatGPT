@@ -1,3 +1,4 @@
+
 name: Build and Test
 
 on:
@@ -205,7 +206,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Retry once for transient dependency-repository failures (for example HTTP 429).
           for attempt in 1 2; do
             if flutter build apk --debug; then
               break
@@ -229,3 +229,49 @@ jobs:
           path: shahdaneh_step2/shahdaneh/apps/mobile/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+  web:
+    name: Web Next.js Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Extract project
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -f shahdaneh_step2.zip
+          unzip -q shahdaneh_step2.zip
+
+          WEB_ROOT="shahdaneh_step2/shahdaneh/apps/web"
+
+          test -f "$WEB_ROOT/package.json"
+          test -f "$WEB_ROOT/next.config.ts"
+          test -f "$WEB_ROOT/src/app/page.tsx"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          package-manager-cache: false
+
+      - name: Show Node.js and npm versions
+        run: |
+          node --version
+          npm --version
+
+      - name: Install web dependencies
+        working-directory: shahdaneh_step2/shahdaneh/apps/web
+        run: |
+          npm install --no-package-lock --no-audit --no-fund
+
+      - name: Build Next.js application
+        working-directory: shahdaneh_step2/shahdaneh/apps/web
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+        run: |
+          npm run build
