@@ -24,10 +24,16 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 
 WORKDIR /app
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --from=build /app/publish .
 
-ENV ASPNETCORE_HTTP_PORTS=8080
+COPY --from=build \
+    /src/shahdaneh_step2/shahdaneh/database/migrations \
+    /app/migrations
 
 EXPOSE 8080
 
-ENTRYPOINT ["dotnet", "Shahdaneh.Api.dll"]
+ENTRYPOINT ["sh", "-c", "dotnet Shahdaneh.Api.dll --urls http://0.0.0.0:${PORT:-8080}"]
