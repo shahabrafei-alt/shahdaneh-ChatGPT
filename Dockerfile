@@ -1,38 +1,33 @@
 
-# Stage 1: Extract the source archive
-FROM python:3.13-slim AS source
-
-WORKDIR /workspace
-
-COPY shahdaneh_step2.zip /tmp/shahdaneh_step2.zip
-
-RUN python -c "import zipfile; zipfile.ZipFile('/tmp/shahdaneh_step2.zip').extractall('/workspace')"
-
-
-# Stage 2: Build the ASP.NET Core API
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 
 WORKDIR /src
 
-COPY --from=source /workspace/shahdaneh_step2/shahdaneh/ ./
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends unzip \
+    && rm -rf /var/lib/apt/lists/*
 
-RUN dotnet restore apps/backend/Shahdaneh.Api/Shahdaneh.Api.csproj
+COPY shahdaneh_step2.zip ./shahdaneh_step2.zip
 
-RUN dotnet publish apps/backend/Shahdaneh.Api/Shahdaneh.Api.csproj \
+RUN unzip -q ./shahdaneh_step2.zip -d /src
+
+WORKDIR /src/shahdaneh_step2/shahdaneh/apps/backend/Shahdaneh.Api
+
+RUN dotnet restore Shahdaneh.Api.csproj
+
+RUN dotnet publish Shahdaneh.Api.csproj \
     --configuration Release \
-    --no-restore \
-    --output /app/publish
+    --output /app/publish \
+    --no-restore
 
-
-# Stage 3: Run the API
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 
 WORKDIR /app
 
-COPY --from=build /app/publish/ ./
+COPY --from=build /app/publish .
 
-ENV ASPNETCORE_ENVIRONMENT=Production
+ENV ASPNETCORE_HTTP_PORTS=8080
 
 EXPOSE 8080
 
-ENTRYPOINT ["sh", "-c", "dotnet Shahdaneh.Api.dll --urls http://0.0.0.0:${PORT:-8080}"]
+ENTRYPOINT ["dotnet", "Shahdaneh.Api.dll"]
