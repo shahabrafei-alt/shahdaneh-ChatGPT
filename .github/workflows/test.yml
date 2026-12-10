@@ -83,6 +83,8 @@ jobs:
             database/migrations/currencies/010_currency_exchange_rate_audit.sql
             database/migrations/inventory/011_inventory_currency_snapshot.sql
             database/migrations/inventory/012_inventory_stocktake.sql
+            database/migrations/inventory/013_product_sale_price.sql
+            database/migrations/sales/014_sales_schema.sql
           )
 
           for file in "${migrations[@]}"; do
