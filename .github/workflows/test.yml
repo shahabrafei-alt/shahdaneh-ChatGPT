@@ -86,6 +86,7 @@ jobs:
             database/migrations/inventory/013_product_sale_price.sql
             database/migrations/sales/014_sales_schema.sql
             database/migrations/suppliers/015_suppliers_schema.sql
+            database/migrations/purchasing/016_purchasing_schema.sql
           )
 
           for file in "${migrations[@]}"; do
