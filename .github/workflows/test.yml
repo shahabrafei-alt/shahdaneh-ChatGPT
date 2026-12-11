@@ -96,7 +96,7 @@ jobs:
             database/migrations/suppliers/015_suppliers_schema.sql
             database/migrations/purchasing/016_purchasing_schema.sql
             database/migrations/purchasing/017_purchase_delivery_and_payables.sql
-            database/migrations/suppliers/018_supplier_account_adjustments.sql
+            database/migrations/purchasing/018_supplier_account_adjustments.sql
             database/migrations/purchasing/019_purchase_return_idempotency.sql
             database/migrations/purchasing/020_purchase_return_attachments.sql
             database/migrations/purchasing/021_purchase_negative_stock_alerts.sql
