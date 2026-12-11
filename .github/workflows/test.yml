@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'shahdaneh_project.zip'
+      - '.github/workflows/test.yml'
   workflow_dispatch:
 
 permissions:
