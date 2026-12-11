@@ -54,7 +54,7 @@ jobs:
           test -f "$PROJECT_ROOT/tests/Shahdaneh.UnitTests/Shahdaneh.UnitTests.csproj"
           test -f "$PROJECT_ROOT/tests/Shahdaneh.IntegrationTests/Shahdaneh.IntegrationTests.csproj"
           test -f "$PROJECT_ROOT/database/migrations/purchasing/022_purchase_payment_approval.sql"
-          test -f "$PROJECT_ROOT/database/migrations/purchasing/023_purchase_correction_negative_stock_alert.sql"
+          test -f "$PROJECT_ROOT/infrastructure/scripts/Check-ProjectFiles.ps1"
           test -f "$PROJECT_ROOT/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs"
 
       - name: Install PostgreSQL client
@@ -94,11 +94,10 @@ jobs:
             database/migrations/purchasing/016_purchasing_schema.sql
             database/migrations/purchasing/017_purchase_delivery_and_payables.sql
             database/migrations/purchasing/018_supplier_account_adjustments.sql
-            database/migrations/purchasing/019_purchase_return_evidence_and_alerts.sql
-            database/migrations/purchasing/020_purchase_correction_ledger.sql
-            database/migrations/purchasing/021_supplier_invoice_number_uniqueness.sql
+            database/migrations/purchasing/019_purchase_return_idempotency.sql
+            database/migrations/purchasing/020_purchase_return_attachments.sql
+            database/migrations/purchasing/021_purchase_negative_stock_alerts.sql
             database/migrations/purchasing/022_purchase_payment_approval.sql
-            database/migrations/purchasing/023_purchase_correction_negative_stock_alert.sql
           )
 
           for file in "${migrations[@]}"; do
@@ -118,27 +117,24 @@ jobs:
               -f "$file"
           done
 
+      - name: Check required project files
+        working-directory: shahdaneh_final/shahdaneh
+        shell: pwsh
+        run: ./infrastructure/scripts/Check-ProjectFiles.ps1
+
       - name: Build solution
         working-directory: shahdaneh_final/shahdaneh
         run: dotnet build Shahdaneh.sln --configuration Release
 
       - name: Run unit tests
         working-directory: shahdaneh_final/shahdaneh
-        run: |
-          dotnet run \
-            --project tests/Shahdaneh.UnitTests/Shahdaneh.UnitTests.csproj \
-            --configuration Release \
-            --no-build
+        run: dotnet test tests/Shahdaneh.UnitTests/Shahdaneh.UnitTests.csproj --configuration Release --no-build
 
       - name: Run PostgreSQL integration tests
         working-directory: shahdaneh_final/shahdaneh
         env:
           SHAHDANEH_TEST_POSTGRESQL: Host=localhost;Port=5433;Database=shahdaneh_test;Username=shahdaneh_test;Password=ci_temporary_only
-        run: |
-          dotnet run \
-            --project tests/Shahdaneh.IntegrationTests/Shahdaneh.IntegrationTests.csproj \
-            --configuration Release \
-            --no-build
+        run: dotnet test tests/Shahdaneh.IntegrationTests/Shahdaneh.IntegrationTests.csproj --configuration Release --no-build
 
   mobile:
     name: Mobile Flutter Checks and APK
