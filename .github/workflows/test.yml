@@ -140,3 +140,17 @@ jobs:
         env:
           SHAHDANEH_TEST_POSTGRESQL: Host=localhost;Port=5433;Database=shahdaneh_test;Username=shahdaneh_test;Password=ci_temporary_only
         run: dotnet test tests/Shahdaneh.IntegrationTests/Shahdaneh.IntegrationTests.csproj --configuration Release --no-build
+
+      - name: Preserve backend source for failure analysis
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: backend-source-inspection-${{ github.run_id }}
+          path: |
+            shahdaneh_step2/shahdaneh/apps/backend/
+            shahdaneh_step2/shahdaneh/tests/
+            shahdaneh_step2/shahdaneh/database/
+            shahdaneh_step2/shahdaneh/global.json
+            shahdaneh_step2/shahdaneh/Shahdaneh.sln
+          if-no-files-found: error
+          retention-days: 3
