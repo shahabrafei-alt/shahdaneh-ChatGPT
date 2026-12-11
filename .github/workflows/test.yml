@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'shahdaneh_final.zip'
+      - 'shahdaneh_final_purchasing_completed.zip'
   workflow_dispatch:
 
 permissions:
@@ -44,9 +44,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          test -f shahdaneh_final.zip
-          unzip -t shahdaneh_final.zip
-          unzip -q shahdaneh_final.zip
+          test -f shahdaneh_final_purchasing_completed.zip
+          unzip -t shahdaneh_final_purchasing_completed.zip
+          unzip -q shahdaneh_final_purchasing_completed.zip
 
           PROJECT_ROOT="shahdaneh_step2/shahdaneh"
 
@@ -159,8 +159,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -f shahdaneh_final.zip
-          unzip -q shahdaneh_final.zip
+          test -f shahdaneh_final_purchasing_completed.zip
+          unzip -q shahdaneh_final_purchasing_completed.zip
           MOBILE_ROOT="shahdaneh_step2/shahdaneh/apps/mobile"
           test -f "$MOBILE_ROOT/pubspec.yaml"
           test -f "$MOBILE_ROOT/lib/main.dart"
@@ -253,8 +253,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -f shahdaneh_final.zip
-          unzip -q shahdaneh_final.zip
+          test -f shahdaneh_final_purchasing_completed.zip
+          unzip -q shahdaneh_final_purchasing_completed.zip
           WEB_ROOT="shahdaneh_step2/shahdaneh/apps/web"
           test -f "$WEB_ROOT/package.json"
           test -f "$WEB_ROOT/next.config.ts"
