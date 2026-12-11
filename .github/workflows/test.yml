@@ -54,6 +54,7 @@ jobs:
           test -f "$PROJECT_ROOT/tests/Shahdaneh.UnitTests/Shahdaneh.UnitTests.csproj"
           test -f "$PROJECT_ROOT/tests/Shahdaneh.IntegrationTests/Shahdaneh.IntegrationTests.csproj"
           test -f "$PROJECT_ROOT/database/migrations/purchasing/022_purchase_payment_approval.sql"
+          test -f "$PROJECT_ROOT/database/migrations/purchasing/023_purchase_correction_negative_stock_alert.sql"
           test -f "$PROJECT_ROOT/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs"
 
       - name: Install PostgreSQL client
@@ -97,6 +98,7 @@ jobs:
             database/migrations/purchasing/020_purchase_correction_ledger.sql
             database/migrations/purchasing/021_supplier_invoice_number_uniqueness.sql
             database/migrations/purchasing/022_purchase_payment_approval.sql
+            database/migrations/purchasing/023_purchase_correction_negative_stock_alert.sql
           )
 
           for file in "${migrations[@]}"; do
