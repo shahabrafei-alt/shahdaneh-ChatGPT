@@ -58,6 +58,15 @@ jobs:
           test -f "$PROJECT_ROOT/infrastructure/scripts/Check-ProjectFiles.ps1"
           test -f "$PROJECT_ROOT/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs"
 
+          # xUnit v3 uses Microsoft.Testing.Platform 2.x; select the .NET 10 MTP runner.
+          cat > "$PROJECT_ROOT/global.json" <<'JSON'
+          {
+            "test": {
+              "runner": "Microsoft.Testing.Platform"
+            }
+          }
+          JSON
+
       - name: Install PostgreSQL client
         run: |
           sudo apt-get update
