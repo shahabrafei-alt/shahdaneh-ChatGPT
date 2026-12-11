@@ -1,17 +1,17 @@
-name: Build and Test
+name: Backend Build and Test
 
 on:
   push:
     branches: [main]
     paths:
-      - 'shahdaneh_final_purchasing_completed.zip'
+      - 'shahdaneh_project.zip'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: shahdaneh-ci-${{ github.ref }}
+  group: shahdaneh-backend-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -39,25 +39,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Extract and verify final project
+      - name: Extract and verify project archive
         shell: bash
         run: |
           set -euo pipefail
-
-          test -f shahdaneh_final_purchasing_completed.zip
-          unzip -t shahdaneh_final_purchasing_completed.zip
-          unzip -q shahdaneh_final_purchasing_completed.zip
-
+          test -f shahdaneh_project.zip
+          unzip -t shahdaneh_project.zip
+          unzip -q shahdaneh_project.zip
           PROJECT_ROOT="shahdaneh_step2/shahdaneh"
-
           test -f "$PROJECT_ROOT/Shahdaneh.sln"
           test -f "$PROJECT_ROOT/tests/Shahdaneh.UnitTests/Shahdaneh.UnitTests.csproj"
           test -f "$PROJECT_ROOT/tests/Shahdaneh.IntegrationTests/Shahdaneh.IntegrationTests.csproj"
-          test -f "$PROJECT_ROOT/database/migrations/purchasing/022_purchase_payment_approval.sql"
+          test -f "$PROJECT_ROOT/database/migrations/purchasing/023_purchase_ancillary_cost_attachments.sql"
           test -f "$PROJECT_ROOT/infrastructure/scripts/Check-ProjectFiles.ps1"
           test -f "$PROJECT_ROOT/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs"
-
-          # xUnit v3 uses Microsoft.Testing.Platform 2.x; select the .NET 10 MTP runner.
           cat > "$PROJECT_ROOT/global.json" <<'JSON'
           {
             "test": {
@@ -76,14 +71,13 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Apply all database migrations
+      - name: Apply database migrations
         working-directory: shahdaneh_step2/shahdaneh
         env:
           PGPASSWORD: ci_temporary_only
         shell: bash
         run: |
           set -euo pipefail
-
           migrations=(
             database/migrations/identity/001_identity_schema.sql
             database/migrations/identity/002_single_active_session.sql
@@ -102,29 +96,17 @@ jobs:
             database/migrations/suppliers/015_suppliers_schema.sql
             database/migrations/purchasing/016_purchasing_schema.sql
             database/migrations/purchasing/017_purchase_delivery_and_payables.sql
-            database/migrations/purchasing/018_supplier_account_adjustments.sql
+            database/migrations/suppliers/018_supplier_account_adjustments.sql
             database/migrations/purchasing/019_purchase_return_idempotency.sql
             database/migrations/purchasing/020_purchase_return_attachments.sql
             database/migrations/purchasing/021_purchase_negative_stock_alerts.sql
             database/migrations/purchasing/022_purchase_payment_approval.sql
             database/migrations/purchasing/023_purchase_ancillary_cost_attachments.sql
           )
-
           for file in "${migrations[@]}"; do
-            if [[ ! -f "$file" ]]; then
-              echo "::error::Required migration file not found: $file"
-              exit 1
-            fi
-
+            test -f "$file" || { echo "::error::Missing migration: $file"; exit 1; }
             echo "Applying migration: $file"
-
-            psql \
-              -v ON_ERROR_STOP=1 \
-              -h localhost \
-              -p 5433 \
-              -U shahdaneh_test \
-              -d shahdaneh_test \
-              -f "$file"
+            psql -v ON_ERROR_STOP=1 -h localhost -p 5433 -U shahdaneh_test -d shahdaneh_test -f "$file"
           done
 
       - name: Check required project files
@@ -132,151 +114,16 @@ jobs:
         shell: pwsh
         run: ./infrastructure/scripts/Check-ProjectFiles.ps1
 
-      - name: Build solution
+      - name: Build backend solution
         working-directory: shahdaneh_step2/shahdaneh
         run: dotnet build Shahdaneh.sln --configuration Release
 
-      - name: Run unit tests
+      - name: Run backend unit tests
         working-directory: shahdaneh_step2/shahdaneh
         run: dotnet test tests/Shahdaneh.UnitTests/Shahdaneh.UnitTests.csproj --configuration Release --no-build
 
-      - name: Run PostgreSQL integration tests
+      - name: Run backend PostgreSQL integration tests
         working-directory: shahdaneh_step2/shahdaneh
         env:
           SHAHDANEH_TEST_POSTGRESQL: Host=localhost;Port=5433;Database=shahdaneh_test;Username=shahdaneh_test;Password=ci_temporary_only
         run: dotnet test tests/Shahdaneh.IntegrationTests/Shahdaneh.IntegrationTests.csproj --configuration Release --no-build
-
-  mobile:
-    name: Mobile Flutter Checks and APK
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-
-      - name: Extract final project
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -f shahdaneh_final_purchasing_completed.zip
-          unzip -q shahdaneh_final_purchasing_completed.zip
-          MOBILE_ROOT="shahdaneh_step2/shahdaneh/apps/mobile"
-          test -f "$MOBILE_ROOT/pubspec.yaml"
-          test -f "$MOBILE_ROOT/lib/main.dart"
-          test -f "$MOBILE_ROOT/android/gradlew"
-          chmod +x "$MOBILE_ROOT/android/gradlew"
-
-      - name: Verify Flutter dependencies
-        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
-        shell: bash
-        run: |
-          set -euo pipefail
-          grep -Eq '^[[:space:]]+local_auth:[[:space:]]+\^3\.0\.2' pubspec.yaml
-          grep -Eq '^[[:space:]]+flutter_secure_storage:[[:space:]]+\^11\.2\.0' pubspec.yaml
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2.23.0
-        with:
-          flutter-version: '3.50.1'
-          channel: stable
-          cache: true
-
-      - name: Show Flutter version
-        run: flutter --version
-
-      - name: Get Flutter dependencies
-        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
-        run: flutter pub get
-
-      - name: Analyze Flutter source
-        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
-        run: flutter analyze
-
-      - name: Run Flutter tests
-        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -d test ]] && find test -name '*_test.dart' -print -quit | grep -q .; then
-            flutter test
-          else
-            echo "No Flutter tests have been added yet. Skipping."
-          fi
-
-      - name: Cache Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('shahdaneh_step2/shahdaneh/apps/mobile/android/**/*.gradle*', 'shahdaneh_step2/shahdaneh/apps/mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
-
-      - name: Build Android Debug APK
-        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
-        shell: bash
-        run: |
-          set -euo pipefail
-          for attempt in 1 2; do
-            if flutter build apk --debug; then
-              break
-            fi
-            if [[ "$attempt" -eq 2 ]]; then
-              echo "::error::Android APK build failed after retry."
-              exit 1
-            fi
-            echo "APK build failed. Waiting 30 seconds before one retry..."
-            sleep 30
-          done
-          test -f build/app/outputs/flutter-apk/app-debug.apk
-
-      - name: Upload Android Debug APK
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: shahdaneh-android-debug-apk
-          path: shahdaneh_step2/shahdaneh/apps/mobile/build/app/outputs/flutter-apk/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
-
-  web:
-    name: Web Next.js Build
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-
-      - name: Extract final project
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -f shahdaneh_final_purchasing_completed.zip
-          unzip -q shahdaneh_final_purchasing_completed.zip
-          WEB_ROOT="shahdaneh_step2/shahdaneh/apps/web"
-          test -f "$WEB_ROOT/package.json"
-          test -f "$WEB_ROOT/next.config.ts"
-          test -f "$WEB_ROOT/src/app/page.tsx"
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '26'
-          package-manager-cache: false
-
-      - name: Show Node.js and npm versions
-        run: |
-          node --version
-          npm --version
-
-      - name: Install web dependencies
-        working-directory: shahdaneh_step2/shahdaneh/apps/web
-        run: npm install --no-package-lock --no-audit --no-fund
-
-      - name: Build Next.js application
-        working-directory: shahdaneh_step2/shahdaneh/apps/web
-        env:
-          NEXT_TELEMETRY_DISABLED: 1
-        run: npm run build
