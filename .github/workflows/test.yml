@@ -157,6 +157,7 @@ jobs:
           test -f "$MOBILE_ROOT/pubspec.yaml"
           test -f "$MOBILE_ROOT/lib/main.dart"
           test -f "$MOBILE_ROOT/android/gradlew"
+          chmod +x "$MOBILE_ROOT/android/gradlew"
 
       - name: Verify Flutter dependencies
         working-directory: shahdaneh_final/shahdaneh/apps/mobile
