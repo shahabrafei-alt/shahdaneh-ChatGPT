@@ -163,8 +163,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Eq '^[[:space:]]+local_auth:[[:space:]]+\\^3\\.0\\.2' pubspec.yaml
-          grep -Eq '^[[:space:]]+flutter_secure_storage:[[:space:]]+\\^11\\.2\\.0' pubspec.yaml
+          grep -Eq '^[[:space:]]+local_auth:[[:space:]]+\^3\.0\.2' pubspec.yaml
+          grep -Eq '^[[:space:]]+flutter_secure_storage:[[:space:]]+\^11\.2\.0' pubspec.yaml
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2.23.0
