@@ -48,7 +48,7 @@ jobs:
           unzip -t shahdaneh_final.zip
           unzip -q shahdaneh_final.zip
 
-          PROJECT_ROOT="shahdaneh_final/shahdaneh"
+          PROJECT_ROOT="shahdaneh_step2/shahdaneh"
 
           test -f "$PROJECT_ROOT/Shahdaneh.sln"
           test -f "$PROJECT_ROOT/tests/Shahdaneh.UnitTests/Shahdaneh.UnitTests.csproj"
@@ -68,7 +68,7 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Apply all database migrations
-        working-directory: shahdaneh_final/shahdaneh
+        working-directory: shahdaneh_step2/shahdaneh
         env:
           PGPASSWORD: ci_temporary_only
         shell: bash
@@ -118,20 +118,20 @@ jobs:
           done
 
       - name: Check required project files
-        working-directory: shahdaneh_final/shahdaneh
+        working-directory: shahdaneh_step2/shahdaneh
         shell: pwsh
         run: ./infrastructure/scripts/Check-ProjectFiles.ps1
 
       - name: Build solution
-        working-directory: shahdaneh_final/shahdaneh
+        working-directory: shahdaneh_step2/shahdaneh
         run: dotnet build Shahdaneh.sln --configuration Release
 
       - name: Run unit tests
-        working-directory: shahdaneh_final/shahdaneh
+        working-directory: shahdaneh_step2/shahdaneh
         run: dotnet test tests/Shahdaneh.UnitTests/Shahdaneh.UnitTests.csproj --configuration Release --no-build
 
       - name: Run PostgreSQL integration tests
-        working-directory: shahdaneh_final/shahdaneh
+        working-directory: shahdaneh_step2/shahdaneh
         env:
           SHAHDANEH_TEST_POSTGRESQL: Host=localhost;Port=5433;Database=shahdaneh_test;Username=shahdaneh_test;Password=ci_temporary_only
         run: dotnet test tests/Shahdaneh.IntegrationTests/Shahdaneh.IntegrationTests.csproj --configuration Release --no-build
@@ -151,14 +151,14 @@ jobs:
           set -euo pipefail
           test -f shahdaneh_final.zip
           unzip -q shahdaneh_final.zip
-          MOBILE_ROOT="shahdaneh_final/shahdaneh/apps/mobile"
+          MOBILE_ROOT="shahdaneh_step2/shahdaneh/apps/mobile"
           test -f "$MOBILE_ROOT/pubspec.yaml"
           test -f "$MOBILE_ROOT/lib/main.dart"
           test -f "$MOBILE_ROOT/android/gradlew"
           chmod +x "$MOBILE_ROOT/android/gradlew"
 
       - name: Verify Flutter dependencies
-        working-directory: shahdaneh_final/shahdaneh/apps/mobile
+        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
         shell: bash
         run: |
           set -euo pipefail
@@ -176,15 +176,15 @@ jobs:
         run: flutter --version
 
       - name: Get Flutter dependencies
-        working-directory: shahdaneh_final/shahdaneh/apps/mobile
+        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
         run: flutter pub get
 
       - name: Analyze Flutter source
-        working-directory: shahdaneh_final/shahdaneh/apps/mobile
+        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
         run: flutter analyze
 
       - name: Run Flutter tests
-        working-directory: shahdaneh_final/shahdaneh/apps/mobile
+        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
         shell: bash
         run: |
           set -euo pipefail
@@ -200,12 +200,12 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('shahdaneh_final/shahdaneh/apps/mobile/android/**/*.gradle*', 'shahdaneh_final/shahdaneh/apps/mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: ${{ runner.os }}-gradle-${{ hashFiles('shahdaneh_step2/shahdaneh/apps/mobile/android/**/*.gradle*', 'shahdaneh_step2/shahdaneh/apps/mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
             ${{ runner.os }}-gradle-
 
       - name: Build Android Debug APK
-        working-directory: shahdaneh_final/shahdaneh/apps/mobile
+        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
         shell: bash
         run: |
           set -euo pipefail
@@ -226,7 +226,7 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: shahdaneh-android-debug-apk
-          path: shahdaneh_final/shahdaneh/apps/mobile/build/app/outputs/flutter-apk/app-debug.apk
+          path: shahdaneh_step2/shahdaneh/apps/mobile/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -245,7 +245,7 @@ jobs:
           set -euo pipefail
           test -f shahdaneh_final.zip
           unzip -q shahdaneh_final.zip
-          WEB_ROOT="shahdaneh_final/shahdaneh/apps/web"
+          WEB_ROOT="shahdaneh_step2/shahdaneh/apps/web"
           test -f "$WEB_ROOT/package.json"
           test -f "$WEB_ROOT/next.config.ts"
           test -f "$WEB_ROOT/src/app/page.tsx"
@@ -262,11 +262,11 @@ jobs:
           npm --version
 
       - name: Install web dependencies
-        working-directory: shahdaneh_final/shahdaneh/apps/web
+        working-directory: shahdaneh_step2/shahdaneh/apps/web
         run: npm install --no-package-lock --no-audit --no-fund
 
       - name: Build Next.js application
-        working-directory: shahdaneh_final/shahdaneh/apps/web
+        working-directory: shahdaneh_step2/shahdaneh/apps/web
         env:
           NEXT_TELEMETRY_DISABLED: 1
         run: npm run build
