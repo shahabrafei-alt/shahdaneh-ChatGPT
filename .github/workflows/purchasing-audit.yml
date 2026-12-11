@@ -31,6 +31,8 @@ jobs:
           cp -a "$ROOT/apps/backend" audit-package/
           cp -a "$ROOT/database/migrations/purchasing" audit-package/purchasing-migrations
           cp -a "$ROOT/tests" audit-package/
+          if [[ -d "$ROOT/apps/web" ]]; then cp -a "$ROOT/apps/web" audit-package/web; fi
+          if [[ -d "$ROOT/apps/mobile" ]]; then cp -a "$ROOT/apps/mobile" audit-package/mobile; fi
           if [[ -d "$ROOT/docs" ]]; then
             find "$ROOT/docs" -type f | grep -Ei 'purchas|supplier|inventory' | while read -r f; do
               mkdir -p "audit-package/$(dirname "${f#"$ROOT/"}")"
