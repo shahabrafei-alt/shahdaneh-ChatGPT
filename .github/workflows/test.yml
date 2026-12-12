@@ -1,3 +1,4 @@
+
 name: Backend Build and Test
 
 on:
@@ -19,7 +20,7 @@ jobs:
   backend:
     name: Backend Build, Migrations and Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
 
     services:
       postgres:
@@ -38,22 +39,30 @@ jobs:
 
     steps:
       - name: Checkout repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@v6
 
       - name: Extract and verify project archive
+        id: extract
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
+
           test -f shahdaneh_project.zip
           unzip -t shahdaneh_project.zip
           unzip -q shahdaneh_project.zip
+
           PROJECT_ROOT="shahdaneh_step2/shahdaneh"
+
           test -f "$PROJECT_ROOT/Shahdaneh.sln"
           test -f "$PROJECT_ROOT/tests/Shahdaneh.UnitTests/Shahdaneh.UnitTests.csproj"
           test -f "$PROJECT_ROOT/tests/Shahdaneh.IntegrationTests/Shahdaneh.IntegrationTests.csproj"
           test -f "$PROJECT_ROOT/database/migrations/purchasing/023_purchase_ancillary_cost_attachments.sql"
           test -f "$PROJECT_ROOT/infrastructure/scripts/Check-ProjectFiles.ps1"
           test -f "$PROJECT_ROOT/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs"
+
           cat > "$PROJECT_ROOT/global.json" <<'JSON'
           {
             "test": {
@@ -62,35 +71,52 @@ jobs:
           }
           JSON
 
+          echo "Project archive extracted and required files verified."
+
       - name: Diagnose JWT test configuration
+        id: jwt_diagnostics
+        continue-on-error: true
         working-directory: shahdaneh_step2/shahdaneh
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
+
           echo "--- JWT validation source ---"
           grep -R -n -C 12 --include='*.cs' "JWT configuration is invalid" apps/backend tests || true
+
           echo "--- JWT options and configuration bindings ---"
           grep -R -n -E --include='*.cs' "JwtOptions|JwtSettings|GetSection\\(.*Jwt|Configure<.*Jwt|AddOptions<.*Jwt" apps/backend tests || true
+
           echo "--- JWT test configuration values (key names only) ---"
           grep -R -n -E --include='*.json' '"(Jwt|JWT|Issuer|Audience|SigningKey|Secret|Key)"' tests apps/backend || true
 
       - name: Install PostgreSQL client
+        id: postgres_client
+        continue-on-error: true
+        shell: bash
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql-client
 
       - name: Set up .NET
+        id: dotnet_setup
+        continue-on-error: true
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
 
       - name: Apply database migrations
+        id: migrations
+        continue-on-error: true
         working-directory: shahdaneh_step2/shahdaneh
         env:
           PGPASSWORD: ci_temporary_only
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
+
+          failed=0
+
           migrations=(
             database/migrations/identity/001_identity_schema.sql
             database/migrations/identity/002_single_active_session.sql
@@ -116,33 +142,73 @@ jobs:
             database/migrations/purchasing/022_purchase_payment_approval.sql
             database/migrations/purchasing/023_purchase_ancillary_cost_attachments.sql
           )
+
           for file in "${migrations[@]}"; do
-            test -f "$file" || { echo "::error::Missing migration: $file"; exit 1; }
+            echo ""
+            echo "========================================"
             echo "Applying migration: $file"
-            psql -v ON_ERROR_STOP=1 -h localhost -p 5433 -U shahdaneh_test -d shahdaneh_test -f "$file"
+            echo "========================================"
+
+            if [[ ! -f "$file" ]]; then
+              echo "::error::Missing migration file: $file"
+              failed=1
+              continue
+            fi
+
+            if psql -v ON_ERROR_STOP=1 \
+              -h localhost \
+              -p 5433 \
+              -U shahdaneh_test \
+              -d shahdaneh_test \
+              -f "$file"; then
+              echo "Migration succeeded: $file"
+            else
+              echo "::error::Migration failed: $file"
+              failed=1
+            fi
           done
 
+          if [[ "$failed" -ne 0 ]]; then
+            echo "::error::One or more database migrations failed."
+            exit 1
+          fi
+
+          echo "All database migrations completed successfully."
+
       - name: Check required project files
+        id: project_files
+        continue-on-error: true
         working-directory: shahdaneh_step2/shahdaneh
         shell: pwsh
         run: ./infrastructure/scripts/Check-ProjectFiles.ps1
 
       - name: Build backend solution
+        id: build
+        continue-on-error: true
         working-directory: shahdaneh_step2/shahdaneh
+        shell: bash
         run: dotnet build Shahdaneh.sln --configuration Release
 
       - name: Run backend unit tests
+        id: unit_tests
+        continue-on-error: true
         working-directory: shahdaneh_step2/shahdaneh
-        run: dotnet test tests/Shahdaneh.UnitTests/Shahdaneh.UnitTests.csproj --configuration Release --no-build
+        shell: bash
+        run: dotnet test tests/Shahdaneh.UnitTests/Shahdaneh.UnitTests.csproj --configuration Release
 
       - name: Run backend PostgreSQL integration tests
+        id: integration_tests
+        continue-on-error: true
         working-directory: shahdaneh_step2/shahdaneh
         env:
           SHAHDANEH_TEST_POSTGRESQL: Host=localhost;Port=5433;Database=shahdaneh_test;Username=shahdaneh_test;Password=ci_temporary_only
-        run: dotnet test tests/Shahdaneh.IntegrationTests/Shahdaneh.IntegrationTests.csproj --configuration Release --no-build
+        shell: bash
+        run: dotnet test tests/Shahdaneh.IntegrationTests/Shahdaneh.IntegrationTests.csproj --configuration Release
 
       - name: Preserve backend source for failure analysis
-        if: failure()
+        id: preserve_source
+        if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: backend-source-inspection-${{ github.run_id }}
@@ -152,5 +218,59 @@ jobs:
             shahdaneh_step2/shahdaneh/database/
             shahdaneh_step2/shahdaneh/global.json
             shahdaneh_step2/shahdaneh/Shahdaneh.sln
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 3
+
+      - name: Final consolidated CI report
+        id: final_report
+        if: always()
+        shell: bash
+        env:
+          CHECKOUT_RESULT: ${{ steps.checkout.outcome }}
+          EXTRACT_RESULT: ${{ steps.extract.outcome }}
+          JWT_RESULT: ${{ steps.jwt_diagnostics.outcome }}
+          POSTGRES_CLIENT_RESULT: ${{ steps.postgres_client.outcome }}
+          DOTNET_RESULT: ${{ steps.dotnet_setup.outcome }}
+          MIGRATIONS_RESULT: ${{ steps.migrations.outcome }}
+          PROJECT_FILES_RESULT: ${{ steps.project_files.outcome }}
+          BUILD_RESULT: ${{ steps.build.outcome }}
+          UNIT_TESTS_RESULT: ${{ steps.unit_tests.outcome }}
+          INTEGRATION_TESTS_RESULT: ${{ steps.integration_tests.outcome }}
+        run: |
+          failed=0
+
+          report_step() {
+            name="$1"
+            result="$2"
+
+            if [[ "$result" == "success" ]]; then
+              echo "✅ $name: SUCCESS"
+            else
+              echo "❌ $name: $result"
+              failed=1
+            fi
+          }
+
+          echo "========================================"
+          echo "SHAHDANEH BACKEND CI - FINAL REPORT"
+          echo "========================================"
+
+          report_step "Checkout repository" "$CHECKOUT_RESULT"
+          report_step "Extract and verify archive" "$EXTRACT_RESULT"
+          report_step "JWT diagnostics" "$JWT_RESULT"
+          report_step "Install PostgreSQL client" "$POSTGRES_CLIENT_RESULT"
+          report_step "Set up .NET" "$DOTNET_RESULT"
+          report_step "Database migrations" "$MIGRATIONS_RESULT"
+          report_step "Required project files" "$PROJECT_FILES_RESULT"
+          report_step "Backend build" "$BUILD_RESULT"
+          report_step "Unit tests" "$UNIT_TESTS_RESULT"
+          report_step "Integration tests" "$INTEGRATION_TESTS_RESULT"
+
+          echo "========================================"
+
+          if [[ "$failed" -ne 0 ]]; then
+            echo "::error::CI completed with one or more failed steps. See the report above and inspect each failed step's logs."
+            exit 1
+          fi
+
+          echo "All CI steps completed successfully."
