@@ -133,5 +133,5 @@
 +            .ToArray();
 +        return stored.SequenceEqual(requested);
 +    }
-
++
     private async Task<PurchaseDeliveryInvoiceResponse?> ToDeliveryResponseAsync(Guid businessId, Guid invoiceId, CancellationToken token)
