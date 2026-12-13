@@ -73,6 +73,46 @@ jobs:
 
           echo "Project archive extracted and required files verified."
 
+      - name: Apply backend corrections
+        id: backend_corrections
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          PROJECT_ROOT="shahdaneh_step2/shahdaneh"
+          test -d "$PROJECT_ROOT"
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("shahdaneh_step2/shahdaneh")
+          files = [
+              "tests/Shahdaneh.IntegrationTests/Api/PurchasingPaymentReturnFlowTests.cs",
+              "tests/Shahdaneh.UnitTests/Modules/Inventory/Domain/InventoryMovementCorrectionTests.cs",
+              "apps/backend/Shahdaneh.Api/Infrastructure/Persistence/ShahdanehDbContext.cs",
+              "apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs",
+              "apps/backend/Shahdaneh.Api/Modules/Inventory/Infrastructure/EfInventoryRepository.cs",
+              "apps/backend/Shahdaneh.Api/Modules/Inventory/Application/IInventoryRepository.cs",
+              "apps/backend/Shahdaneh.Api/Modules/Inventory/Application/InventoryService.cs",
+              "apps/backend/Shahdaneh.Api/Modules/Inventory/Domain/InventoryMovement.cs",
+          ]
+          for relative in files:
+              path = root / relative
+              data = path.read_bytes()
+              path.write_bytes(data.replace(b"\\r\\n", b"\\n"))
+          PY
+
+          command -v patch >/dev/null || sudo apt-get update && sudo apt-get install -y patch
+          for patch_file in .github/patches/*.patch; do
+            echo "Applying $patch_file"
+            patch --batch --fuzz=0 -p1 -d "$PROJECT_ROOT" < "$patch_file"
+          done
+
+          test -f "$PROJECT_ROOT/apps/backend/Shahdaneh.Api/Modules/Inventory/Domain/InventoryMovementRevision.cs"
+          test -f "$PROJECT_ROOT/database/migrations/inventory/024_inventory_movement_valuation_revisions.sql"
+          echo "Backend corrections applied."
+          
       - name: Diagnose JWT test configuration
         id: jwt_diagnostics
         continue-on-error: true
@@ -141,6 +181,7 @@ jobs:
             database/migrations/purchasing/021_purchase_negative_stock_alerts.sql
             database/migrations/purchasing/022_purchase_payment_approval.sql
             database/migrations/purchasing/023_purchase_ancillary_cost_attachments.sql
+            database/migrations/inventory/024_inventory_movement_valuation_revisions.sql
           )
 
           for file in "${migrations[@]}"; do
@@ -205,6 +246,34 @@ jobs:
         shell: bash
         run: dotnet test tests/Shahdaneh.IntegrationTests/Shahdaneh.IntegrationTests.csproj --configuration Release
 
+      - name: Package verified project archive
+        id: package_project
+        if: steps.checkout.outcome == 'success' && steps.extract.outcome == 'success' && steps.backend_corrections.outcome == 'success' && steps.migrations.outcome == 'success' && steps.project_files.outcome == 'success' && steps.build.outcome == 'success' && steps.unit_tests.outcome == 'success' && steps.integration_tests.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          command -v zip >/dev/null || { sudo apt-get update && sudo apt-get install -y zip; }
+          ARCHIVE="$RUNNER_TEMP/shahdaneh_project.zip"
+          rm -f "$ARCHIVE"
+          zip -qr "$ARCHIVE" shahdaneh_step2 \
+            -x '*/bin/*' '*/obj/*' '*/TestResults/*' '*/.vs/*' '*/.git/*'
+          unzip -t "$ARCHIVE"
+          unzip -l "$ARCHIVE" | grep -q 'shahdaneh_step2/shahdaneh/Shahdaneh.sln'
+          unzip -l "$ARCHIVE" | grep -q 'shahdaneh_step2/shahdaneh/database/migrations/inventory/024_inventory_movement_valuation_revisions.sql'
+          echo "Verified archive created: $ARCHIVE"
+
+      - name: Upload final verified project archive
+        id: upload_final_project
+        if: steps.package_project.outcome == 'success'
+        uses: actions/upload-artifact@v6
+        with:
+          name: shahdaneh-project-final
+          path: ${{ runner.temp }}/shahdaneh_project.zip
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Preserve backend source for failure analysis
         id: preserve_source
         if: always()
@@ -228,6 +297,9 @@ jobs:
         env:
           CHECKOUT_RESULT: ${{ steps.checkout.outcome }}
           EXTRACT_RESULT: ${{ steps.extract.outcome }}
+          CORRECTIONS_RESULT: ${{ steps.backend_corrections.outcome }}
+          PACKAGE_RESULT: ${{ steps.package_project.outcome }}
+          FINAL_ARCHIVE_RESULT: ${{ steps.upload_final_project.outcome }}
           JWT_RESULT: ${{ steps.jwt_diagnostics.outcome }}
           POSTGRES_CLIENT_RESULT: ${{ steps.postgres_client.outcome }}
           DOTNET_RESULT: ${{ steps.dotnet_setup.outcome }}
@@ -257,6 +329,7 @@ jobs:
 
           report_step "Checkout repository" "$CHECKOUT_RESULT"
           report_step "Extract and verify archive" "$EXTRACT_RESULT"
+          report_step "Apply backend corrections" "$CORRECTIONS_RESULT"
           report_step "JWT diagnostics" "$JWT_RESULT"
           report_step "Install PostgreSQL client" "$POSTGRES_CLIENT_RESULT"
           report_step "Set up .NET" "$DOTNET_RESULT"
@@ -265,6 +338,8 @@ jobs:
           report_step "Backend build" "$BUILD_RESULT"
           report_step "Unit tests" "$UNIT_TESTS_RESULT"
           report_step "Integration tests" "$INTEGRATION_TESTS_RESULT"
+          report_step "Package verified project archive" "$PACKAGE_RESULT"
+          report_step "Upload final project archive" "$FINAL_ARCHIVE_RESULT"
 
           echo "========================================"
 
