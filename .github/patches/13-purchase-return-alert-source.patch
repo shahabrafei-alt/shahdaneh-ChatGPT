@@ -1,0 +1,5 @@
+--- a/tests/Shahdaneh.IntegrationTests/Api/PurchasingPaymentReturnFlowTests.cs
++++ b/tests/Shahdaneh.IntegrationTests/Api/PurchasingPaymentReturnFlowTests.cs
+@@ -700,1 +700,1 @@
+-            var alert = Assert.Single(alerts, x => x.ProductId == productId && x.SourceId == purchase.Id);
++            var alert = Assert.Single(alerts, x => x.ProductId == productId && x.SourceId == pendingReturn.Id);
