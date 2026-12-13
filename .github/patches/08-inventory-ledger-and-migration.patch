@@ -1,0 +1,102 @@
+--- a/apps/backend/Shahdaneh.Api/Modules/Inventory/Domain/InventoryMovement.cs
++++ b/apps/backend/Shahdaneh.Api/Modules/Inventory/Domain/InventoryMovement.cs
+@@ -58,28 +57,0 @@
+-    public void ReviseValuationCost(decimal unitCost)
+-    {
+-        if (unitCost < 0m || unitCost != decimal.Round(unitCost, 8))
+-            throw new ArgumentOutOfRangeException(nameof(unitCost));
+-        UnitCost = unitCost;
+-        TotalCost = decimal.Round(Quantity * unitCost, 3, MidpointRounding.AwayFromZero);
+-        if (CurrencyCode == "TOMAN" && TomanPerUnitSnapshot == 1m)
+-        {
+-            OriginalUnitCost = unitCost;
+-            OriginalTotalCost = TotalCost;
+-        }
+-    }
+-
+-    public void RevisePurchaseReceipt(decimal quantity, decimal originalUnitCost, decimal tomanPerUnitSnapshot)
+-    {
+-        if (Type != InventoryMovementType.Receipt || SourceType != "PURCHASE" || !SourceId.HasValue)
+-            throw new InvalidOperationException("فقط رسید خرید قابل اصلاح است.");
+-        if (quantity <= 0 || quantity != decimal.Round(quantity, 3) || originalUnitCost < 0 ||
+-            originalUnitCost != decimal.Round(originalUnitCost, 8) || tomanPerUnitSnapshot <= 0 ||
+-            tomanPerUnitSnapshot != decimal.Round(tomanPerUnitSnapshot, 10))
+-            throw new ArgumentException("مقادیر اصلاح گردش خرید معتبر نیست.");
+-        var tomanUnitCost = decimal.Round(originalUnitCost * tomanPerUnitSnapshot, 8, MidpointRounding.AwayFromZero);
+-        Quantity = quantity; OriginalUnitCost = originalUnitCost; UnitCost = tomanUnitCost;
+-        OriginalTotalCost = decimal.Round(quantity * originalUnitCost, 3, MidpointRounding.AwayFromZero);
+-        TotalCost = decimal.Round(quantity * tomanUnitCost, 3, MidpointRounding.AwayFromZero);
+-        TomanPerUnitSnapshot = tomanPerUnitSnapshot;
+-    }
+-
+--- /dev/null
++++ b/database/migrations/inventory/024_inventory_movement_valuation_revisions.sql
+@@ -0,0 +1,68 @@
++BEGIN;
++
++-- Composite key allows revisions to enforce business ownership of the source movement.
++ALTER TABLE inventory.inventory_movements
++    ADD CONSTRAINT "AK_inventory_movements_BusinessId_Id"
++    UNIQUE ("BusinessId", "Id");
++
++CREATE TABLE inventory.inventory_movement_revisions
++(
++    "Id" UUID NOT NULL,
++    "BusinessId" UUID NOT NULL,
++    "InventoryMovementId" UUID NOT NULL,
++    "RevisionNumber" INTEGER NOT NULL,
++    "EffectiveQuantity" NUMERIC(18, 3) NOT NULL,
++    "EffectiveUnitCost" NUMERIC(28, 8) NOT NULL,
++    "EffectiveOriginalUnitCost" NUMERIC(28, 8) NOT NULL,
++    "CorrectionInvoiceId" UUID NOT NULL,
++    "Reason" VARCHAR(1000) NOT NULL,
++    "CreatedAtUtc" TIMESTAMP WITH TIME ZONE NOT NULL,
++    "CreatedByUserId" UUID NOT NULL,
++
++    CONSTRAINT "PK_inventory_movement_revisions" PRIMARY KEY ("Id"),
++    CONSTRAINT "FK_inventory_movement_revisions_movement"
++        FOREIGN KEY ("BusinessId", "InventoryMovementId")
++        REFERENCES inventory.inventory_movements ("BusinessId", "Id")
++        ON DELETE RESTRICT,
++    CONSTRAINT "FK_inventory_movement_revisions_correction_invoice"
++        FOREIGN KEY ("BusinessId", "CorrectionInvoiceId")
++        REFERENCES purchasing.purchase_invoices ("BusinessId", "Id")
++        ON DELETE RESTRICT,
++    CONSTRAINT "FK_inventory_movement_revisions_user"
++        FOREIGN KEY ("BusinessId", "CreatedByUserId")
++        REFERENCES identity.user_accounts ("BusinessId", "Id")
++        ON DELETE RESTRICT,
++    CONSTRAINT "CK_inventory_movement_revisions_number"
++        CHECK ("RevisionNumber" > 0),
++    CONSTRAINT "CK_inventory_movement_revisions_quantity"
++        CHECK ("EffectiveQuantity" >= 0),
++    CONSTRAINT "CK_inventory_movement_revisions_unit_cost"
++        CHECK ("EffectiveUnitCost" >= 0),
++    CONSTRAINT "CK_inventory_movement_revisions_original_unit_cost"
++        CHECK ("EffectiveOriginalUnitCost" >= 0),
++    CONSTRAINT "CK_inventory_movement_revisions_reason"
++        CHECK (length(btrim("Reason")) BETWEEN 1 AND 1000),
++    CONSTRAINT "UX_inventory_movement_revisions_Movement_Revision"
++        UNIQUE ("BusinessId", "InventoryMovementId", "RevisionNumber")
++);
++
++CREATE INDEX "IX_inventory_movement_revisions_CorrectionInvoice"
++    ON inventory.inventory_movement_revisions ("BusinessId", "CorrectionInvoiceId");
++
++CREATE OR REPLACE FUNCTION inventory.reject_movement_revision_mutation()
++RETURNS TRIGGER
++LANGUAGE plpgsql
++AS $function$
++BEGIN
++    RAISE EXCEPTION
++        'Inventory movement revisions cannot be updated or deleted.';
++END;
++$function$;
++
++CREATE TRIGGER "TR_inventory_movement_revisions_append_only"
++    BEFORE UPDATE OR DELETE
++    ON inventory.inventory_movement_revisions
++    FOR EACH ROW
++    EXECUTE FUNCTION inventory.reject_movement_revision_mutation();
++
++COMMIT;
