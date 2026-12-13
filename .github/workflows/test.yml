@@ -117,7 +117,7 @@ jobs:
 
           test -f "$PROJECT_ROOT/apps/backend/Shahdaneh.Api/Modules/Inventory/Domain/InventoryMovementRevision.cs"
           test -f "$PROJECT_ROOT/database/migrations/inventory/024_inventory_movement_valuation_revisions.sql"
-          echo "Backend corrections applied."
+          echo "Backend corrections applied, including purchase-return alert linkage."
           
       - name: Diagnose JWT test configuration
         id: jwt_diagnostics
