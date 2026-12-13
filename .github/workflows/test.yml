@@ -1,6 +1,6 @@
 
 name: Backend Build and Test
-# Purchasing audit regression verification
+# Purchasing audit regression verification - patch format validated
 
 on:
   push:
