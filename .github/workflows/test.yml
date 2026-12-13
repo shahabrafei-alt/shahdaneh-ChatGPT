@@ -83,6 +83,27 @@ jobs:
           PROJECT_ROOT="shahdaneh_step2/shahdaneh"
           test -d "$PROJECT_ROOT"
 
+          # The final archive may already contain the complete correction set.
+          # Reapplying unified patches to an already-patched source tree corrupts
+          # adjacent method bodies, so detect a complete corrected archive first.
+          if [[ -f "$PROJECT_ROOT/apps/backend/Shahdaneh.Api/Modules/Inventory/Domain/InventoryMovementRevision.cs" &&
+                -f "$PROJECT_ROOT/database/migrations/inventory/024_inventory_movement_valuation_revisions.sql" &&
+                -f "$PROJECT_ROOT/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs" &&
+                -f "$PROJECT_ROOT/apps/backend/Shahdaneh.Api/Modules/Sales/Infrastructure/SalesService.cs" &&
+                -f "$PROJECT_ROOT/apps/backend/Shahdaneh.Api/Modules/Inventory/Infrastructure/EfInventoryStocktakeRepository.cs" ]] &&
+             grep -Fq 'Set<InventoryMovementRevision>()' "$PROJECT_ROOT/apps/backend/Shahdaneh.Api/Infrastructure/Persistence/ShahdanehDbContext.cs" &&
+             grep -Fq 'void AppendMovementRevision(' "$PROJECT_ROOT/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs" &&
+             grep -Fq 'GetEffectiveSalesLineCostsAsync(' "$PROJECT_ROOT/apps/backend/Shahdaneh.Api/Modules/Sales/Infrastructure/SalesService.cs" &&
+             grep -Fq 'GetEffectiveSalesReturnCostsAsync(' "$PROJECT_ROOT/apps/backend/Shahdaneh.Api/Modules/Sales/Infrastructure/SalesService.cs" &&
+             grep -Fq 'GetMovementRevisionsAsync(' "$PROJECT_ROOT/apps/backend/Shahdaneh.Api/Modules/Inventory/Application/IInventoryRepository.cs" &&
+             grep -Fq 'GetQuantityChangesBetweenAsync(' "$PROJECT_ROOT/apps/backend/Shahdaneh.Api/Modules/Inventory/Application/IInventoryStocktakeRepository.cs" &&
+             grep -Fq 'saleRevision.EffectiveUnitCost' "$PROJECT_ROOT/tests/Shahdaneh.IntegrationTests/Api/PurchasingPaymentReturnFlowTests.cs" &&
+             grep -Fq 'x.SourceId == pendingReturn.Id' "$PROJECT_ROOT/tests/Shahdaneh.IntegrationTests/Api/PurchasingPaymentReturnFlowTests.cs" &&
+             grep -Fq 'Revision_RejectsInvalidQuantity' "$PROJECT_ROOT/tests/Shahdaneh.UnitTests/Modules/Inventory/Domain/InventoryMovementCorrectionTests.cs"; then
+            echo "Complete correction set already exists in the uploaded archive; patch overlay skipped."
+            exit 0
+          fi
+
           python3 - <<'PY'
           from pathlib import Path
 
