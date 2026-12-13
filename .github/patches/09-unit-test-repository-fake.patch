@@ -1,0 +1,17 @@
+--- a/tests/Shahdaneh.UnitTests/Modules/Inventory/Application/InventoryServiceTests.cs
++++ b/tests/Shahdaneh.UnitTests/Modules/Inventory/Application/InventoryServiceTests.cs
+@@ -489,6 +489,14 @@
+                 Movements);
+         }
+ 
++        public Task<IReadOnlyList<InventoryMovementRevision>> GetMovementRevisionsAsync(
++            Guid businessId,
++            IReadOnlyCollection<Guid> movementIds,
++            CancellationToken cancellationToken)
++        {
++            return Task.FromResult<IReadOnlyList<InventoryMovementRevision>>([]);
++        }
++
+         public Task AddBalanceAsync(
+             InventoryBalance balance,
+             CancellationToken cancellationToken)
