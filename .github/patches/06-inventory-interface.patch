@@ -1,0 +1,12 @@
+--- a/apps/backend/Shahdaneh.Api/Modules/Inventory/Application/IInventoryRepository.cs
++++ b/apps/backend/Shahdaneh.Api/Modules/Inventory/Application/IInventoryRepository.cs
+@@ -48,0 +49,9 @@
++    /// Returns all append-only revisions for the supplied movement IDs.
++    /// Callers select the highest revision number for each movement.
++    /// </summary>
++    Task<IReadOnlyList<InventoryMovementRevision>> GetMovementRevisionsAsync(
++        Guid businessId,
++        IReadOnlyCollection<Guid> movementIds,
++        CancellationToken cancellationToken);
++
++    /// <summary>
