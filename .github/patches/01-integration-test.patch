@@ -1,0 +1,21 @@
+--- a/tests/Shahdaneh.IntegrationTests/Api/PurchasingPaymentReturnFlowTests.cs
++++ b/tests/Shahdaneh.IntegrationTests/Api/PurchasingPaymentReturnFlowTests.cs
+@@ -624,2 +624,16 @@
+-            Assert.Equal(150m, Assert.Single(movements, x => x.SourceType == "SalesInvoice" && x.SourceId == sale.Id).UnitCost);
+-            Assert.Equal(150m, Assert.Single(movements, x => x.SourceType == "SalesReturn" && x.SourceId == saleReturn.Id).UnitCost);
++            var saleMovement = Assert.Single(movements, x => x.SourceType == "SalesInvoice" && x.SourceId == sale.Id);
++            var salesReturnMovement = Assert.Single(movements, x => x.SourceType == "SalesReturn" && x.SourceId == saleReturn.Id);
++
++            // The ledger rows remain immutable; corrected costs are read from append-only revisions.
++            Assert.Equal(100m, saleMovement.UnitCost);
++            Assert.Equal(100m, salesReturnMovement.UnitCost);
++            var saleRevision = await verificationDb.InventoryMovementRevisions.AsNoTracking()
++                .Where(x => x.BusinessId == businessId && x.InventoryMovementId == saleMovement.Id)
++                .OrderByDescending(x => x.RevisionNumber)
++                .FirstAsync();
++            var salesReturnRevision = await verificationDb.InventoryMovementRevisions.AsNoTracking()
++                .Where(x => x.BusinessId == businessId && x.InventoryMovementId == salesReturnMovement.Id)
++                .OrderByDescending(x => x.RevisionNumber)
++                .FirstAsync();
++            Assert.Equal(150m, saleRevision.EffectiveUnitCost);
++            Assert.Equal(150m, salesReturnRevision.EffectiveUnitCost);
