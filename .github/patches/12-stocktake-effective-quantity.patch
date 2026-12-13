@@ -1,0 +1,171 @@
+--- a/apps/backend/Shahdaneh.Api/Modules/Inventory/Application/IInventoryStocktakeRepository.cs
++++ b/apps/backend/Shahdaneh.Api/Modules/Inventory/Application/IInventoryStocktakeRepository.cs
+@@ -4,6 +4,10 @@
+ 
+ namespace Shahdaneh.Api.Modules.Inventory.Application;
+ 
++public sealed record InventoryMovementQuantityDelta(
++    InventoryMovementType Type,
++    decimal QuantityDelta);
++
+ public interface IInventoryStocktakeRepository
+ {
+     Task<TResult> ExecuteInTransactionAsync<TResult>(
+@@ -21,10 +25,11 @@
+             IReadOnlyCollection<Guid> productIds,
+             CancellationToken cancellationToken);
+ 
+-    Task<IReadOnlyList<InventoryMovement>> GetMovementsAfterAsync(
++    Task<IReadOnlyList<InventoryMovementQuantityDelta>> GetQuantityChangesBetweenAsync(
+         Guid businessId,
+         Guid productId,
+-        DateTimeOffset occurredAfterUtc,
++        DateTimeOffset snapshotAtUtc,
++        DateTimeOffset countedAtUtc,
+         CancellationToken cancellationToken);
+ 
+     Task<InventoryStocktake?> GetByIdAsync(
+--- a/apps/backend/Shahdaneh.Api/Modules/Inventory/Infrastructure/EfInventoryStocktakeRepository.cs
++++ b/apps/backend/Shahdaneh.Api/Modules/Inventory/Infrastructure/EfInventoryStocktakeRepository.cs
+@@ -133,29 +133,58 @@
+             cancellationToken);
+     }
+ 
+-    public async Task<IReadOnlyList<InventoryMovement>> GetMovementsAfterAsync(
++    public async Task<IReadOnlyList<InventoryMovementQuantityDelta>> GetQuantityChangesBetweenAsync(
+         Guid businessId,
+         Guid productId,
+-        DateTimeOffset occurredAfterUtc,
++        DateTimeOffset snapshotAtUtc,
++        DateTimeOffset countedAtUtc,
+         CancellationToken cancellationToken)
+     {
+         if (businessId == Guid.Empty || productId == Guid.Empty)
+-        {
+-            throw new ArgumentException(
+-                "Business and product IDs are required.");
+-        }
++            throw new ArgumentException("Business and product IDs are required.");
++        if (countedAtUtc < snapshotAtUtc)
++            throw new ArgumentException("Count time cannot be earlier than the inventory snapshot.");
+ 
+-        // The supplied timestamp is the stocktake snapshot time.
+-        // CreatedAtUtc is used so backdated movements are not missed.
+-        return await dbContext.InventoryMovements
++        var movements = await dbContext.InventoryMovements
+             .AsNoTracking()
+-            .Where(x =>
+-                x.BusinessId == businessId &&
+-                x.ProductId == productId &&
+-                x.CreatedAtUtc > occurredAfterUtc)
++            .Where(x => x.BusinessId == businessId && x.ProductId == productId &&
++                x.CreatedAtUtc <= countedAtUtc)
+             .OrderBy(x => x.CreatedAtUtc)
+             .ThenBy(x => x.Id)
+             .ToListAsync(cancellationToken);
++        if (movements.Count == 0)
++            return [];
++
++        var movementIds = movements.Select(x => x.Id).ToArray();
++        var revisions = await dbContext.InventoryMovementRevisions
++            .AsNoTracking()
++            .Where(x => x.BusinessId == businessId && movementIds.Contains(x.InventoryMovementId))
++            .OrderBy(x => x.InventoryMovementId)
++            .ThenBy(x => x.RevisionNumber)
++            .ToListAsync(cancellationToken);
++        var revisionsByMovement = revisions.GroupBy(x => x.InventoryMovementId)
++            .ToDictionary(x => x.Key, x => x.ToList());
++
++        var changes = new List<InventoryMovementQuantityDelta>(movements.Count);
++        foreach (var movement in movements)
++        {
++            revisionsByMovement.TryGetValue(movement.Id, out var movementRevisions);
++            var latestRevision = movementRevisions?.LastOrDefault();
++            var snapshotRevision = movementRevisions?
++                .Where(x => x.CreatedAtUtc <= snapshotAtUtc)
++                .LastOrDefault();
++
++            var quantityAtSnapshot = movement.CreatedAtUtc <= snapshotAtUtc
++                ? snapshotRevision?.EffectiveQuantity ?? movement.Quantity
++                : 0m;
++            var effectiveQuantityAtCount = latestRevision?.EffectiveQuantity ?? movement.Quantity;
++            var quantityDelta = effectiveQuantityAtCount - quantityAtSnapshot;
++
++            if (quantityDelta != 0m)
++                changes.Add(new InventoryMovementQuantityDelta(movement.Type, quantityDelta));
++        }
++
++        return changes;
+     }
+ 
+     public async Task<InventoryStocktake?> GetByIdAsync(
+--- a/apps/backend/Shahdaneh.Api/Modules/Inventory/Application/InventoryStocktakeService.cs
++++ b/apps/backend/Shahdaneh.Api/Modules/Inventory/Application/InventoryStocktakeService.cs
+@@ -226,18 +226,16 @@
+ 
+                     var productRow = productsById[item.ProductId];
+ 
+-                    var movementsAfterSnapshot =
+-                        await repository.GetMovementsAfterAsync(
++                    var quantityChanges =
++                        await repository.GetQuantityChangesBetweenAsync(
+                             businessId,
+                             item.ProductId,
+                             item.SnapshotAtUtc,
++                            item.CountedAtUtc.Value,
+                             token);
+ 
+                     var movementQuantityBeforeCount =
+-                        movementsAfterSnapshot
+-                            .Where(x =>
+-                                x.CreatedAtUtc <= item.CountedAtUtc.Value)
+-                            .Sum(GetSignedQuantity);
++                        quantityChanges.Sum(GetSignedQuantityChange);
+ 
+                     var expectedQuantityAtCount =
+                         item.SystemQuantity +
+@@ -382,7 +380,7 @@
+             "Inventory stocktake was not found.");
+     }
+ 
+-    private static decimal GetSignedQuantity(InventoryMovement movement)
++    private static decimal GetSignedQuantityChange(InventoryMovementQuantityDelta movement)
+     {
+         return movement.Type switch
+         {
+@@ -390,12 +388,12 @@
+                 or InventoryMovementType.Receipt
+                 or InventoryMovementType.AdjustmentIncrease
+                 or InventoryMovementType.SalesReturn
+-                    => movement.Quantity,
++                    => movement.QuantityDelta,
+ 
+             InventoryMovementType.Issue
+                 or InventoryMovementType.AdjustmentDecrease
+                 or InventoryMovementType.Sale
+-                    => -movement.Quantity,
++                    => -movement.QuantityDelta,
+ 
+             _ => throw new InvalidOperationException(
+                 "Unsupported inventory movement type.")
+--- a/tests/Shahdaneh.UnitTests/Modules/Inventory/Application/InventoryStocktakeServiceTests.cs
++++ b/tests/Shahdaneh.UnitTests/Modules/Inventory/Application/InventoryStocktakeServiceTests.cs
+@@ -129,14 +129,14 @@
+             return Task.FromResult(result);
+         }
+ 
+-        public Task<IReadOnlyList<InventoryMovement>> GetMovementsAfterAsync(
++        public Task<IReadOnlyList<InventoryMovementQuantityDelta>> GetQuantityChangesBetweenAsync(
+             Guid businessId,
+             Guid productId,
+-            DateTimeOffset occurredAfterUtc,
++            DateTimeOffset snapshotAtUtc,
++            DateTimeOffset countedAtUtc,
+             CancellationToken cancellationToken)
+         {
+-            return Task.FromResult<IReadOnlyList<InventoryMovement>>(
+-                Array.Empty<InventoryMovement>());
++            return Task.FromResult<IReadOnlyList<InventoryMovementQuantityDelta>>([]);
+         }
+ 
+         public Task<InventoryStocktake?> GetByIdAsync(
