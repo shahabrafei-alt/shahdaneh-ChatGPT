@@ -1,0 +1,94 @@
+--- a/tests/Shahdaneh.IntegrationTests/Api/PurchasingPaymentReturnFlowTests.cs
++++ b/tests/Shahdaneh.IntegrationTests/Api/PurchasingPaymentReturnFlowTests.cs
+@@ -223,14 +223,28 @@
+                 [new PurchasePaymentInput(Guid.NewGuid(), PurchasePaymentMethod.BankTransfer, 916m, now.AddMinutes(1))])))
+             Assert.Equal(HttpStatusCode.Conflict, overpay.StatusCode);
+ 
++        var partialPaymentRequest = new RecordPurchasePaymentsRequest(finalized.Version,
++            [new PurchasePaymentInput(Guid.NewGuid(), PurchasePaymentMethod.CardReader, 800m, now.AddMinutes(2))]);
+         using var partialPayment = await SendAsync(client, HttpMethod.Post,
+-            $"/api/v1/purchases/{draft.Id}/payments", login.AccessToken,
+-            new RecordPurchasePaymentsRequest(finalized.Version,
+-                [new PurchasePaymentInput(Guid.NewGuid(), PurchasePaymentMethod.CardReader, 800m, now.AddMinutes(2))]));
++            $"/api/v1/purchases/{draft.Id}/payments", login.AccessToken, partialPaymentRequest);
+         Assert.Equal(HttpStatusCode.OK, partialPayment.StatusCode);
+         var paid = await ReadAsync<PurchaseInvoiceResponse>(partialPayment);
+         Assert.Equal(900m, paid.TotalPaid);
+ 
++        // An exact retry must return the original result despite the now-stale invoice version.
++        using (var repeatedPayment = await SendAsync(client, HttpMethod.Post,
++            $"/api/v1/purchases/{draft.Id}/payments", login.AccessToken, partialPaymentRequest))
++        {
++            Assert.Equal(HttpStatusCode.OK, repeatedPayment.StatusCode);
++            var repeatedInvoice = await ReadAsync<PurchaseInvoiceResponse>(repeatedPayment);
++            Assert.Equal(paid.TotalPaid, repeatedInvoice.TotalPaid);
++        }
++        var changedPaymentRequest = new RecordPurchasePaymentsRequest(finalized.Version,
++            [partialPaymentRequest.Payments[0] with { Amount = 799m }]);
++        using (var changedPaymentReplay = await SendAsync(client, HttpMethod.Post,
++            $"/api/v1/purchases/{draft.Id}/payments", login.AccessToken, changedPaymentRequest))
++            Assert.Equal(HttpStatusCode.Conflict, changedPaymentReplay.StatusCode);
++
+         var sourceLine = Assert.Single(paid.Lines, line => line.Id == draft.Lines[0].Id);
+         var fractionalReturnRequest = new CreatePurchaseReturnRequest(
+             paid.Version, Guid.NewGuid(), "مرجوعی کسری نامعتبر",
+@@ -239,9 +253,11 @@
+             $"/api/v1/purchases/{draft.Id}/returns", login.AccessToken, fractionalReturnRequest))
+             Assert.Equal(HttpStatusCode.BadRequest, fractionalReturn.StatusCode);
+ 
++        var returnEvidence = System.Text.Encoding.ASCII.GetBytes("%PDF-1.7 purchase return evidence");
+         var returnRequest = new CreatePurchaseReturnRequest(
+             paid.Version, Guid.NewGuid(), "آزمون مرجوعی جزئی با درخواست تکراری هم‌زمان",
+-            [new PurchaseReturnLineInput(sourceLine.Id, 1m)]);
++            [new PurchaseReturnLineInput(sourceLine.Id, 1m)],
++            [new PurchaseReturnAttachmentInput("return-evidence.pdf", "application/pdf", Convert.ToBase64String(returnEvidence))]);
+         var concurrentReturnResponses = await Task.WhenAll(
+             SendAsync(client, HttpMethod.Post, $"/api/v1/purchases/{draft.Id}/returns", login.AccessToken, returnRequest),
+             SendAsync(client, HttpMethod.Post, $"/api/v1/purchases/{draft.Id}/returns", login.AccessToken, returnRequest));
+@@ -252,12 +268,46 @@
+             var repeatedResults = await Task.WhenAll(concurrentReturnResponses.Select(ReadAsync<PurchaseReturnResponse>));
+             Assert.Equal(repeatedResults[0].Id, repeatedResults[1].Id);
+             pendingReturn = repeatedResults[0];
++            Assert.Single(pendingReturn.Attachments);
+         }
+         finally
+         {
+             foreach (var response in concurrentReturnResponses) response.Dispose();
+         }
+ 
++        var changedReturnReplay = new CreatePurchaseReturnRequest(
++            pendingReturn.InvoiceVersion, returnRequest.IdempotencyKey, "شرح متفاوت برای همان کلید تکرار",
++            [new PurchaseReturnLineInput(sourceLine.Id, 1m)],
++            [new PurchaseReturnAttachmentInput("return-evidence.pdf", "application/pdf", Convert.ToBase64String(returnEvidence))]);
++        using (var conflictingReturnReplay = await SendAsync(client, HttpMethod.Post,
++            $"/api/v1/purchases/{draft.Id}/returns", login.AccessToken, changedReturnReplay))
++            Assert.Equal(HttpStatusCode.Conflict, conflictingReturnReplay.StatusCode);
++
++        var returnAttachment = Assert.Single(pendingReturn.Attachments);
++        using (var managerDownload = await SendAsync(client, HttpMethod.Get,
++            $"/api/v1/purchases/{draft.Id}/returns/{pendingReturn.Id}/attachments/{returnAttachment.Id}", login.AccessToken))
++        {
++            Assert.Equal(HttpStatusCode.OK, managerDownload.StatusCode);
++            Assert.Equal(returnEvidence, await managerDownload.Content.ReadAsByteArrayAsync());
++        }
++
++        var sellerUsername = $"purchase-attachment-seller-{Guid.NewGuid():N}";
++        using var createSellerResponse = await SendAsync(client, HttpMethod.Post, "/api/v1/users", login.AccessToken,
++            new CreateUserRequest(sellerUsername, RoleCodes.Seller, "Test", "Seller", null, null));
++        Assert.Equal(HttpStatusCode.Created, createSellerResponse.StatusCode);
++        var createdSeller = await ReadAsync<UserPasswordResponse>(createSellerResponse);
++        var firstSellerLogin = await LoginAsync(client, manager.BusinessId, sellerUsername, createdSeller.InitialPassword);
++        using (var changeSellerPassword = await SendAsync(client, HttpMethod.Post, "/api/v1/auth/change-password",
++            firstSellerLogin.AccessToken, new ChangePasswordRequest(createdSeller.InitialPassword, NewPassword)))
++            Assert.Equal(HttpStatusCode.NoContent, changeSellerPassword.StatusCode);
++        var sellerLogin = await LoginAsync(client, manager.BusinessId, sellerUsername, NewPassword);
++        using (var sellerReturns = await SendAsync(client, HttpMethod.Get,
++            $"/api/v1/purchases/{draft.Id}/returns", sellerLogin.AccessToken))
++            Assert.Equal(HttpStatusCode.Forbidden, sellerReturns.StatusCode);
++        using (var sellerAttachment = await SendAsync(client, HttpMethod.Get,
++            $"/api/v1/purchases/{draft.Id}/returns/{pendingReturn.Id}/attachments/{returnAttachment.Id}", sellerLogin.AccessToken))
++            Assert.Equal(HttpStatusCode.Forbidden, sellerAttachment.StatusCode);
++
+         var overlappingReturnRequest = new CreatePurchaseReturnRequest(
+             pendingReturn.InvoiceVersion, Guid.NewGuid(), "درخواست مرجوعی هم‌پوشان",
+             [new PurchaseReturnLineInput(sourceLine.Id, 5m)]);
