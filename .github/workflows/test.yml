@@ -90,12 +90,14 @@ jobs:
           files = [
               "tests/Shahdaneh.IntegrationTests/Api/PurchasingPaymentReturnFlowTests.cs",
               "tests/Shahdaneh.UnitTests/Modules/Inventory/Domain/InventoryMovementCorrectionTests.cs",
+              "tests/Shahdaneh.UnitTests/Modules/Inventory/Application/InventoryServiceTests.cs",
               "apps/backend/Shahdaneh.Api/Infrastructure/Persistence/ShahdanehDbContext.cs",
               "apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs",
               "apps/backend/Shahdaneh.Api/Modules/Inventory/Infrastructure/EfInventoryRepository.cs",
               "apps/backend/Shahdaneh.Api/Modules/Inventory/Application/IInventoryRepository.cs",
               "apps/backend/Shahdaneh.Api/Modules/Inventory/Application/InventoryService.cs",
               "apps/backend/Shahdaneh.Api/Modules/Inventory/Domain/InventoryMovement.cs",
+              "apps/backend/Shahdaneh.Api/Modules/Sales/Infrastructure/SalesService.cs",
           ]
           for relative in files:
               path = root / relative
