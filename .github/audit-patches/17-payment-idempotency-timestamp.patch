@@ -1,0 +1,9 @@
+--- a/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs
++++ b/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs
+@@ -548,4 +548,5 @@
+                 var existingByKey = existingPayments.ToDictionary(x => x.IdempotencyKey);
+                 var matchesOriginalPayload = request.Payments.All(input =>
+                     existingByKey.TryGetValue(input.IdempotencyKey, out var existing) &&
+-                    existing.Method == input.Method && existing.Amount == input.Amount && existing.PaidAtUtc == input.PaidAtUtc);
++                    existing.Method == input.Method && existing.Amount == input.Amount &&
++                    existing.PaidAtUtc.UtcDateTime.Ticks / 10 == input.PaidAtUtc.UtcDateTime.Ticks / 10);
