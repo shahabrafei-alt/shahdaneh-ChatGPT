@@ -1,0 +1,69 @@
+--- a/tests/Shahdaneh.UnitTests/Modules/Inventory/Domain/InventoryMovementCorrectionTests.cs
++++ b/tests/Shahdaneh.UnitTests/Modules/Inventory/Domain/InventoryMovementCorrectionTests.cs
+@@ -9 +9 @@
+-    public void PurchaseReceipt_CanBeRevisedWithItsOriginalCurrencySnapshot()
++    public void Revision_CanRetirePurchaseReceiptWithoutMutatingOriginalMovement()
+@@ -12,2 +12,5 @@
+-        var item = new InventoryMovement(Guid.NewGuid(), Guid.NewGuid(), InventoryMovementType.Receipt,
+-            2m, 10m, now, now, Guid.NewGuid(), "PURCHASE", Guid.NewGuid(), 10m,
++        var businessId = Guid.NewGuid();
++        var invoiceId = Guid.NewGuid();
++        var actorId = Guid.NewGuid();
++        var movement = new InventoryMovement(businessId, Guid.NewGuid(), InventoryMovementType.Receipt,
++            2m, 10m, now, now, actorId, "PURCHASE", invoiceId, 10m,
+@@ -15,5 +18,9 @@
+-        item.RevisePurchaseReceipt(3m, 15m, 1m);
+-        Assert.Equal(3m, item.Quantity);
+-        Assert.Equal(15m, item.UnitCost);
+-        Assert.Equal(45m, item.TotalCost);
+-        Assert.Equal(15m, item.OriginalUnitCost);
++
++        var revision = new InventoryMovementRevision(businessId, movement.Id, 1,
++            0m, 10m, 10m, invoiceId, "حذف ردیف خرید در اصلاح", now, actorId);
++
++        Assert.Equal(2m, movement.Quantity);
++        Assert.Equal(10m, movement.UnitCost);
++        Assert.Equal(0m, revision.EffectiveQuantity);
++        Assert.Equal(10m, revision.EffectiveUnitCost);
++        Assert.Equal(1, revision.RevisionNumber);
+@@ -23 +30 @@
+-    public void NonPurchaseMovement_CannotBeRevisedAsPurchaseReceipt()
++    public void Revision_StoresCorrectedQuantityAndCurrencyUnitCost()
+@@ -26,4 +33,17 @@
+-        var item = new InventoryMovement(Guid.NewGuid(), Guid.NewGuid(), InventoryMovementType.Receipt,
+-            2m, 10m, now, now, Guid.NewGuid(), "OTHER", Guid.NewGuid(), 10m,
+-            InventoryMovement.TomanCurrencyId, "TOMAN", 1m);
+-        Assert.Throws<InvalidOperationException>(() => item.RevisePurchaseReceipt(3m, 15m, 1m));
++        var revision = new InventoryMovementRevision(Guid.NewGuid(), Guid.NewGuid(), 2,
++            3m, 45m, 15m, Guid.NewGuid(), "اصلاح مقدار و بهای خرید", now, Guid.NewGuid());
++
++        Assert.Equal(3m, revision.EffectiveQuantity);
++        Assert.Equal(45m, revision.EffectiveUnitCost);
++        Assert.Equal(15m, revision.EffectiveOriginalUnitCost);
++        Assert.Equal(2, revision.RevisionNumber);
++    }
++
++    [Theory]
++    [InlineData(-1)]
++    [InlineData(0.0001)]
++    public void Revision_RejectsInvalidQuantity(decimal quantity)
++    {
++        Assert.Throws<ArgumentOutOfRangeException>(() => new InventoryMovementRevision(
++            Guid.NewGuid(), Guid.NewGuid(), 1, quantity, 10m, 10m,
++            Guid.NewGuid(), "reason", DateTimeOffset.UtcNow, Guid.NewGuid()));
+@@ -33 +53 @@
+-    public void Movement_ValuationCanBeReplayedWithoutChangingQuantityOrSource()
++    public void Revision_RejectsInvalidValuation()
+@@ -35,9 +55,3 @@
+-        var now = DateTimeOffset.UtcNow;
+-        var source = Guid.NewGuid();
+-        var item = new InventoryMovement(Guid.NewGuid(), Guid.NewGuid(), InventoryMovementType.Sale,
+-            2m, 10m, now, now, Guid.NewGuid(), "SalesInvoice", source);
+-        item.ReviseValuationCost(17.5m);
+-        Assert.Equal(2m, item.Quantity);
+-        Assert.Equal(17.5m, item.UnitCost);
+-        Assert.Equal(35m, item.TotalCost);
+-        Assert.Equal(source, item.SourceId);
++        Assert.Throws<ArgumentOutOfRangeException>(() => new InventoryMovementRevision(
++            Guid.NewGuid(), Guid.NewGuid(), 1, 1m, -1m, 10m,
++            Guid.NewGuid(), "reason", DateTimeOffset.UtcNow, Guid.NewGuid()));
