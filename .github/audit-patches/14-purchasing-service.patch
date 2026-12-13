@@ -86,7 +86,7 @@
          var attachment = await db.PurchaseReturnAttachments.AsNoTracking()
              .Where(x => x.BusinessId == actor.BusinessId && x.ReturnId == returnId && x.Id == attachmentId)
              .Join(db.PurchaseReturns.AsNoTracking().Where(x => x.BusinessId == actor.BusinessId && x.SourceInvoiceId == invoiceId),
-@@ -1346,6 +1369,50 @@
+@@ -1346,3 +1369,47 @@
              .SingleOrDefaultAsync(token);
      }
  
@@ -134,4 +134,3 @@
 +        return stored.SequenceEqual(requested);
 +    }
 +
-    private async Task<PurchaseDeliveryInvoiceResponse?> ToDeliveryResponseAsync(Guid businessId, Guid invoiceId, CancellationToken token)
