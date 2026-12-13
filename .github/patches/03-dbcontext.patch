@@ -1,0 +1,45 @@
+--- a/apps/backend/Shahdaneh.Api/Infrastructure/Persistence/ShahdanehDbContext.cs
++++ b/apps/backend/Shahdaneh.Api/Infrastructure/Persistence/ShahdanehDbContext.cs
+@@ -47,0 +48,3 @@
++    public DbSet<InventoryMovementRevision> InventoryMovementRevisions =>
++        Set<InventoryMovementRevision>();
++
+@@ -336,0 +340,2 @@
++            b.HasAlternateKey(x => new { x.BusinessId, x.Id })
++                .HasName("AK_inventory_movements_BusinessId_Id");
+@@ -432,0 +438,35 @@
++        });
++
++        modelBuilder.Entity<InventoryMovementRevision>(b =>
++        {
++            b.ToTable("inventory_movement_revisions", "inventory");
++            b.HasKey(x => x.Id);
++            b.Property(x => x.RevisionNumber).IsRequired();
++            b.Property(x => x.EffectiveQuantity).HasPrecision(18, 3).IsRequired();
++            b.Property(x => x.EffectiveUnitCost).HasPrecision(28, 8).IsRequired();
++            b.Property(x => x.EffectiveOriginalUnitCost).HasPrecision(28, 8).IsRequired();
++            b.Property(x => x.Reason).HasMaxLength(1000).IsRequired();
++            b.Property(x => x.CreatedAtUtc).IsRequired();
++
++            b.HasOne<InventoryMovement>().WithMany()
++                .HasForeignKey(x => new { x.BusinessId, x.InventoryMovementId })
++                .HasPrincipalKey(x => new { x.BusinessId, x.Id })
++                .OnDelete(DeleteBehavior.Restrict);
++
++            b.HasOne<PurchaseInvoice>().WithMany()
++                .HasForeignKey(x => new { x.BusinessId, x.CorrectionInvoiceId })
++                .HasPrincipalKey(x => new { x.BusinessId, x.Id })
++                .OnDelete(DeleteBehavior.Restrict);
++
++            b.HasOne<UserAccount>().WithMany()
++                .HasForeignKey(x => new { x.BusinessId, x.CreatedByUserId })
++                .HasPrincipalKey(x => new { x.BusinessId, x.Id })
++                .OnDelete(DeleteBehavior.Restrict);
++
++            b.HasIndex(x => new { x.BusinessId, x.InventoryMovementId, x.RevisionNumber })
++                .IsUnique()
++                .HasDatabaseName("UX_inventory_movement_revisions_Movement_Revision");
++
++            b.HasIndex(x => new { x.BusinessId, x.CorrectionInvoiceId })
++                .HasDatabaseName("IX_inventory_movement_revisions_CorrectionInvoice");
++        });
