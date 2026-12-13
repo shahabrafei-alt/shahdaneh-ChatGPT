@@ -1,0 +1,110 @@
+--- a/apps/backend/Shahdaneh.Api/Modules/Inventory/Application/InventoryService.cs
++++ b/apps/backend/Shahdaneh.Api/Modules/Inventory/Application/InventoryService.cs
+@@ -46 +46,11 @@
+-        return movements.Select(ToMovementResponse).ToList();
++        var revisions = await repository.GetMovementRevisionsAsync(
++            businessId,
++            movements.Select(x => x.Id).ToArray(),
++            cancellationToken);
++        var latestRevisions = revisions
++            .GroupBy(x => x.InventoryMovementId)
++            .ToDictionary(x => x.Key, x => x.OrderByDescending(r => r.RevisionNumber).First());
++
++        return movements.Select(movement => ToMovementResponse(
++            movement,
++            latestRevisions.GetValueOrDefault(movement.Id))).ToList();
+@@ -382 +392,2 @@
+-        InventoryMovement movement)
++        InventoryMovement movement,
++        InventoryMovementRevision? revision = null)
+@@ -383,0 +395,6 @@
++        var quantity = revision?.EffectiveQuantity ?? movement.Quantity;
++        var unitCost = revision?.EffectiveUnitCost ?? movement.UnitCost;
++        var originalUnitCost = revision?.EffectiveOriginalUnitCost ?? movement.OriginalUnitCost;
++        var totalCost = decimal.Round(quantity * unitCost, 3, MidpointRounding.AwayFromZero);
++        var originalTotalCost = decimal.Round(quantity * originalUnitCost, 3, MidpointRounding.AwayFromZero);
++
+@@ -388,5 +405,5 @@
+-            movement.Quantity,
+-            movement.UnitCost,
+-            movement.TotalCost,
+-            movement.OriginalUnitCost,
+-            movement.OriginalTotalCost,
++            quantity,
++            unitCost,
++            totalCost,
++            originalUnitCost,
++            originalTotalCost,
+--- /dev/null
++++ b/apps/backend/Shahdaneh.Api/Modules/Inventory/Domain/InventoryMovementRevision.cs
+@@ -0,0 +1,70 @@
++namespace Shahdaneh.Api.Modules.Inventory.Domain;
++
++/// <summary>
++/// Append-only correction of the effective quantity and valuation of an immutable ledger movement.
++/// The original InventoryMovement row is never modified or deleted.
++/// </summary>
++public sealed class InventoryMovementRevision
++{
++    public Guid Id { get; private set; } = Guid.NewGuid();
++    public Guid BusinessId { get; private set; }
++    public Guid InventoryMovementId { get; private set; }
++    public int RevisionNumber { get; private set; }
++    public decimal EffectiveQuantity { get; private set; }
++    public decimal EffectiveUnitCost { get; private set; }
++    public decimal EffectiveOriginalUnitCost { get; private set; }
++    public Guid CorrectionInvoiceId { get; private set; }
++    public string Reason { get; private set; } = string.Empty;
++    public DateTimeOffset CreatedAtUtc { get; private set; }
++    public Guid CreatedByUserId { get; private set; }
++
++    private InventoryMovementRevision()
++    {
++    }
++
++    public InventoryMovementRevision(
++        Guid businessId,
++        Guid inventoryMovementId,
++        int revisionNumber,
++        decimal effectiveQuantity,
++        decimal effectiveUnitCost,
++        decimal effectiveOriginalUnitCost,
++        Guid correctionInvoiceId,
++        string reason,
++        DateTimeOffset createdAtUtc,
++        Guid createdByUserId)
++    {
++        if (businessId == Guid.Empty || inventoryMovementId == Guid.Empty ||
++            correctionInvoiceId == Guid.Empty || createdByUserId == Guid.Empty)
++            throw new ArgumentException("شناسه‌های اصلاح گردش موجودی معتبر نیستند.");
++
++        if (revisionNumber < 1)
++            throw new ArgumentOutOfRangeException(nameof(revisionNumber));
++
++        if (effectiveQuantity < 0m || effectiveQuantity != decimal.Round(effectiveQuantity, 3))
++            throw new ArgumentOutOfRangeException(nameof(effectiveQuantity));
++
++        if (effectiveUnitCost < 0m || effectiveUnitCost != decimal.Round(effectiveUnitCost, 8))
++            throw new ArgumentOutOfRangeException(nameof(effectiveUnitCost));
++
++        if (effectiveOriginalUnitCost < 0m || effectiveOriginalUnitCost != decimal.Round(effectiveOriginalUnitCost, 8))
++            throw new ArgumentOutOfRangeException(nameof(effectiveOriginalUnitCost));
++
++        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 1000)
++            throw new ArgumentException("دلیل اصلاح گردش موجودی معتبر نیست.", nameof(reason));
++
++        if (createdAtUtc == default)
++            throw new ArgumentException("زمان ثبت اصلاح معتبر نیست.", nameof(createdAtUtc));
++
++        BusinessId = businessId;
++        InventoryMovementId = inventoryMovementId;
++        RevisionNumber = revisionNumber;
++        EffectiveQuantity = effectiveQuantity;
++        EffectiveUnitCost = effectiveUnitCost;
++        EffectiveOriginalUnitCost = effectiveOriginalUnitCost;
++        CorrectionInvoiceId = correctionInvoiceId;
++        Reason = reason.Trim();
++        CreatedAtUtc = createdAtUtc;
++        CreatedByUserId = createdByUserId;
++    }
++}
