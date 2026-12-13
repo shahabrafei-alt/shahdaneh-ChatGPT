@@ -1,0 +1,137 @@
+--- a/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs
++++ b/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs
+@@ -1,4 +1,5 @@
+ using System.Security.Claims;
++using System.Security.Cryptography;
+ using Microsoft.EntityFrameworkCore;
+ using Shahdaneh.Api.Infrastructure.Persistence;
+ using Shahdaneh.Api.Modules.Authorization.Domain;
+@@ -531,22 +532,31 @@
+             throw new UnauthorizedAccessException("ثبت پرداخت تأمین‌کننده فقط برای مدیر یا حسابدار مجاز است.");
+         ArgumentNullException.ThrowIfNull(request);
+         if (request.Payments is null || request.Payments.Count is < 1 or > 20 ||
+-            request.Payments.Any(x => !Enum.IsDefined(x.Method) || x.IdempotencyKey == Guid.Empty || x.Amount <= 0 || x.Amount != decimal.Round(x.Amount, 8) || x.PaidAtUtc == default) ||
++            request.Payments.Any(x => x is null || !Enum.IsDefined(x.Method) || x.IdempotencyKey == Guid.Empty || x.Amount <= 0 || x.Amount != decimal.Round(x.Amount, 8) || x.PaidAtUtc == default) ||
+             request.Payments.Select(x => x.IdempotencyKey).Distinct().Count() != request.Payments.Count)
+             throw new ArgumentException("حداقل یک و حداکثر ۲۰ پرداخت معتبر با کلیدهای یکتای درخواست لازم است.");
+         await using var tx = await db.Database.BeginTransactionAsync(token);
+         var invoice = await db.PurchaseInvoices.FromSqlInterpolated($"SELECT * FROM purchasing.purchase_invoices WHERE \"BusinessId\" = {actor.BusinessId} AND \"Id\" = {invoiceId} FOR UPDATE")
+             .SingleOrDefaultAsync(token);
+-        if (invoice is null || invoice.Status is not (PurchaseInvoiceStatus.Finalized or PurchaseInvoiceStatus.PartiallyReturned)) return null;
+-        if (invoice.Version != request.ExpectedVersion) throw new InvalidOperationException("فاکتور تغییر کرده است؛ دوباره بارگذاری کنید.");
++        if (invoice is null) return null;
+         var idempotencyKeys = request.Payments.Select(x => x.IdempotencyKey).ToArray();
+         var existingPayments = await db.PurchasePayments.AsNoTracking().Where(x => x.BusinessId == actor.BusinessId && idempotencyKeys.Contains(x.IdempotencyKey)).ToListAsync(token);
+         if (existingPayments.Count > 0)
+         {
+             if (existingPayments.Count == idempotencyKeys.Length && existingPayments.All(x => x.InvoiceId == invoiceId))
++            {
++                var existingByKey = existingPayments.ToDictionary(x => x.IdempotencyKey);
++                var matchesOriginalPayload = request.Payments.All(input =>
++                    existingByKey.TryGetValue(input.IdempotencyKey, out var existing) &&
++                    existing.Method == input.Method && existing.Amount == input.Amount && existing.PaidAtUtc == input.PaidAtUtc);
++                if (!matchesOriginalPayload)
++                    throw new InvalidOperationException("کلید تکرار پرداخت قبلاً با اطلاعات متفاوت استفاده شده است.");
+                 return (await ToResponsesAsync(actor.BusinessId, [invoice], token)).Single();
++            }
+             throw new InvalidOperationException("کلید تکرار یکی از پرداخت‌ها قبلاً برای پرداخت دیگری استفاده شده است.");
+         }
++        if (invoice.Status is not (PurchaseInvoiceStatus.Finalized or PurchaseInvoiceStatus.PartiallyReturned)) return null;
++        if (invoice.Version != request.ExpectedVersion) throw new InvalidOperationException("فاکتور تغییر کرده است؛ دوباره بارگذاری کنید.");
+         var approvedReturnCredit = await db.PurchaseReturns.AsNoTracking()
+             .Where(x => x.BusinessId == actor.BusinessId && x.SourceInvoiceId == invoiceId && x.Status == PurchaseReturnStatus.Approved)
+             .Select(x => (decimal?)x.ReturnAmount).SumAsync(token) ?? 0m;
+@@ -1114,7 +1124,7 @@
+         ArgumentNullException.ThrowIfNull(request);
+         if (request.IdempotencyKey == Guid.Empty || string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 1000 ||
+             request.Lines is null || request.Lines.Count is < 1 or > 200 ||
+-            request.Lines.Any(x => x.SourceInvoiceLineId == Guid.Empty || x.Quantity <= 0 || x.Quantity != decimal.Round(x.Quantity, 3)) ||
++            request.Lines.Any(x => x is null || x.SourceInvoiceLineId == Guid.Empty || x.Quantity <= 0 || x.Quantity != decimal.Round(x.Quantity, 3)) ||
+             request.Lines.Select(x => x.SourceInvoiceLineId).Distinct().Count() != request.Lines.Count ||
+             request.Attachments is { Count: > 5 } ||
+             request.Attachments?.Any(x => x is null || string.IsNullOrWhiteSpace(x.ContentBase64)) == true ||
+@@ -1125,6 +1135,8 @@
+         if (priorRequest is not null)
+         {
+             if (priorRequest.SourceInvoiceId != invoiceId) throw new InvalidOperationException("کلید تکرار برای فاکتور دیگری استفاده شده است.");
++            if (!await IsSameReturnRequestAsync(actor.BusinessId, priorRequest, request, token))
++                throw new InvalidOperationException("کلید تکرار مرجوعی قبلاً با اطلاعات متفاوت استفاده شده است.");
+             return await ToReturnResponseAsync(actor.BusinessId, priorRequest.Id, token);
+         }
+         await using var tx = await db.Database.BeginTransactionAsync(token);
+@@ -1135,6 +1147,8 @@
+         if (lockedPriorRequest is not null)
+         {
+             if (lockedPriorRequest.SourceInvoiceId != invoiceId) throw new InvalidOperationException("کلید تکرار برای فاکتور دیگری استفاده شده است.");
++            if (!await IsSameReturnRequestAsync(actor.BusinessId, lockedPriorRequest, request, token))
++                throw new InvalidOperationException("کلید تکرار مرجوعی قبلاً با اطلاعات متفاوت استفاده شده است.");
+             return await ToReturnResponseAsync(actor.BusinessId, lockedPriorRequest.Id, token);
+         }
+         if (invoice.Version != request.ExpectedVersion) throw new InvalidOperationException("فاکتور تغییر کرده است؛ دوباره بارگذاری کنید.");
+@@ -1320,7 +1334,16 @@
+ 
+     public async Task<PurchaseReturnAttachmentFile?> GetReturnAttachmentAsync(ClaimsPrincipal user, Guid invoiceId, Guid returnId, Guid attachmentId, CancellationToken token)
+     {
+-        var actor = await RequireInventoryAsync(user, AccessLevel.View, token);
++        Actor actor;
++        try { actor = await RequirePurchasesAsync(user, AccessLevel.View, token); }
++        catch (UnauthorizedAccessException) { actor = await RequireInventoryAsync(user, AccessLevel.View, token); }
++        if (actor.RoleCode is not (RoleCodes.Admin or RoleCodes.Accountant or RoleCodes.Purchaser or RoleCodes.WarehouseKeeper))
++            throw new UnauthorizedAccessException("دریافت پیوست مرجوعی خرید برای این نقش مجاز نیست.");
++        var invoiceExists = await db.PurchaseInvoices.AsNoTracking().AnyAsync(x => x.BusinessId == actor.BusinessId && x.Id == invoiceId &&
++            ((actor.RoleCode == RoleCodes.Admin || actor.RoleCode == RoleCodes.Accountant) ||
++             (actor.RoleCode == RoleCodes.Purchaser && x.CreatedByUserId == actor.UserId) ||
++             actor.RoleCode == RoleCodes.WarehouseKeeper), token);
++        if (!invoiceExists) throw new KeyNotFoundException();
+         var attachment = await db.PurchaseReturnAttachments.AsNoTracking()
+             .Where(x => x.BusinessId == actor.BusinessId && x.ReturnId == returnId && x.Id == attachmentId)
+             .Join(db.PurchaseReturns.AsNoTracking().Where(x => x.BusinessId == actor.BusinessId && x.SourceInvoiceId == invoiceId),
+@@ -1346,6 +1369,50 @@
+             .SingleOrDefaultAsync(token);
+     }
+ 
++    private async Task<bool> IsSameReturnRequestAsync(Guid businessId, PurchaseReturn existing, CreatePurchaseReturnRequest request, CancellationToken token)
++    {
++        if (!string.Equals(existing.Reason, request.Reason.Trim(), StringComparison.Ordinal)) return false;
++
++        var existingLines = await db.PurchaseReturnLines.AsNoTracking()
++            .Where(x => x.BusinessId == businessId && x.ReturnId == existing.Id)
++            .Select(x => new { x.SourceInvoiceLineId, x.Quantity })
++            .ToListAsync(token);
++        if (existingLines.Count != request.Lines.Count) return false;
++        var existingQuantities = existingLines.ToDictionary(x => x.SourceInvoiceLineId, x => x.Quantity);
++        if (request.Lines.Any(x => !existingQuantities.TryGetValue(x.SourceInvoiceLineId, out var quantity) || quantity != x.Quantity))
++            return false;
++
++        var existingAttachments = await db.PurchaseReturnAttachments.AsNoTracking()
++            .Where(x => x.BusinessId == businessId && x.ReturnId == existing.Id)
++            .Select(x => new { x.FileName, x.ContentType, x.Sha256 })
++            .ToListAsync(token);
++        var requestedAttachments = new List<(string FileName, string ContentType, string Sha256)>();
++        foreach (var attachment in request.Attachments ?? [])
++        {
++            if (attachment is null || string.IsNullOrWhiteSpace(attachment.FileName) ||
++                string.IsNullOrWhiteSpace(attachment.ContentType) || string.IsNullOrWhiteSpace(attachment.ContentBase64) ||
++                attachment.ContentBase64.Length > 7_000_000)
++                return false;
++            byte[] content;
++            try { content = Convert.FromBase64String(attachment.ContentBase64); }
++            catch (FormatException) { return false; }
++            if (content.Length is < 1 or > 5_242_880) return false;
++            var fileName = Path.GetFileName(attachment.FileName.Trim().Replace('\\', '/'));
++            if (string.IsNullOrWhiteSpace(fileName) || fileName.Any(char.IsControl)) return false;
++            var hash = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
++            requestedAttachments.Add((fileName, attachment.ContentType, hash));
++        }
+
+        var stored = existingAttachments
+            .Select(x => (x.FileName, x.ContentType, x.Sha256))
+            .OrderBy(x => x.FileName, StringComparer.Ordinal).ThenBy(x => x.ContentType, StringComparer.Ordinal).ThenBy(x => x.Sha256, StringComparer.Ordinal)
+            .ToArray();
+        var requested = requestedAttachments
+            .OrderBy(x => x.FileName, StringComparer.Ordinal).ThenBy(x => x.ContentType, StringComparer.Ordinal).ThenBy(x => x.Sha256, StringComparer.Ordinal)
+            .ToArray();
+        return stored.SequenceEqual(requested);
+    }
+
+    private async Task<PurchaseDeliveryInvoiceResponse?> ToDeliveryResponseAsync(Guid businessId, Guid invoiceId, CancellationToken token)
