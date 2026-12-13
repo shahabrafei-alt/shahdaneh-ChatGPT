@@ -200,27 +200,29 @@ jobs:
         run: |
           set -euo pipefail
 
-          SERVICE="shahdaneh_step2/shahdaneh/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs"
-          test -f "$SERVICE"
+          python3 - <<'PY'
+          from pathlib import Path
 
-          if grep -Fq 'existing.PaidAtUtc.UtcDateTime.Ticks / 10 == input.PaidAtUtc.UtcDateTime.Ticks / 10' "$SERVICE"; then
-            echo "Payment idempotency timestamp precision fix is already present; patch skipped."
-            exit 0
-          fi
+          service = Path("shahdaneh_step2/shahdaneh/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs")
+          source = service.read_text(encoding="utf-8")
+          old = "existing.Method == input.Method && existing.Amount == input.Amount && existing.PaidAtUtc == input.PaidAtUtc);"
+          new = (
+              "existing.Method == input.Method && existing.Amount == input.Amount &&\n"
+              "                    existing.PaidAtUtc.UtcDateTime.Ticks / 10 == input.PaidAtUtc.UtcDateTime.Ticks / 10);"
+          )
 
-          if ! grep -Fq 'existing.Method == input.Method && existing.Amount == input.Amount && existing.PaidAtUtc == input.PaidAtUtc' "$SERVICE"; then
-            echo "::error::Unexpected payment idempotency comparison; refusing to patch an unknown source version."
-            exit 1
-          fi
+          if new in source:
+              print("Payment idempotency timestamp precision fix is already present; no change needed.")
+          elif source.count(old) == 1:
+              with service.open("w", encoding="utf-8", newline="") as output:
+                  output.write(source.replace(old, new, 1))
+              print("Payment idempotency timestamp precision fix applied.")
+          else:
+              raise SystemExit("Unexpected payment idempotency comparison; refusing to modify an unknown source version.")
+          PY
 
-          if ! command -v patch >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y patch
-          fi
-
-          patch --batch --fuzz=0 -p1 -d "shahdaneh_step2/shahdaneh" < .github/audit-patches/17-payment-idempotency-timestamp.patch
-          grep -Fq 'existing.PaidAtUtc.UtcDateTime.Ticks / 10 == input.PaidAtUtc.UtcDateTime.Ticks / 10' "$SERVICE"
-          echo "Payment idempotency timestamp precision fix applied and verified."
+          grep -Fq 'existing.PaidAtUtc.UtcDateTime.Ticks / 10 == input.PaidAtUtc.UtcDateTime.Ticks / 10' "shahdaneh_step2/shahdaneh/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs"
+          echo "Payment idempotency timestamp precision fix verified."
 
       - name: Diagnose JWT test configuration
         id: jwt_diagnostics
