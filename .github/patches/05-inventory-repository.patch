@@ -1,0 +1,19 @@
+--- a/apps/backend/Shahdaneh.Api/Modules/Inventory/Infrastructure/EfInventoryRepository.cs
++++ b/apps/backend/Shahdaneh.Api/Modules/Inventory/Infrastructure/EfInventoryRepository.cs
+@@ -164,0 +165,16 @@
++    public async Task<IReadOnlyList<InventoryMovementRevision>> GetMovementRevisionsAsync(
++        Guid businessId,
++        IReadOnlyCollection<Guid> movementIds,
++        CancellationToken cancellationToken)
++    {
++        if (movementIds.Count == 0)
++            return [];
++
++        return await dbContext.InventoryMovementRevisions
++            .AsNoTracking()
++            .Where(x => x.BusinessId == businessId && movementIds.Contains(x.InventoryMovementId))
++            .OrderBy(x => x.InventoryMovementId)
++            .ThenBy(x => x.RevisionNumber)
++            .ToListAsync(cancellationToken);
++    }
++
