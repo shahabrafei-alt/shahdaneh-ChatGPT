@@ -1,0 +1,49 @@
+--- a/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs
++++ b/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs
+@@ -929,6 +929,8 @@
+                 }).Distinct().Count() > 1);
+             if (ambiguousOrder)
+                 throw new InvalidOperationException("چند گردش مستقل موجودی زمان ثبت یکسان دارند؛ ترتیب قطعی بازسازی ممکن نیست و اصلاح برای حفظ صحت بهای تمام‌شده متوقف شد.");
++            var effectiveSalesLineCosts = new Dictionary<Guid, decimal>();
++
+             foreach (var movementItem in productMovements)
+             {
+                 var effectiveMovement = effectiveMovementValues[movementItem.Id];
+@@ -943,15 +945,17 @@
+                         if (sourceLines.Count == 0)
+                             throw new InvalidOperationException("ردیف مرجع مرجوعی فروش برای بازسازی بهای تمام‌شده پیدا نشد.");
+                         var sourceLineIds = sourceLines.Select(x => x.SourceInvoiceLineId).Distinct().ToArray();
+-                        var saleCosts = await db.SalesInvoiceLines.Where(x => x.BusinessId == actor.BusinessId && sourceLineIds.Contains(x.Id))
+-                            .ToDictionaryAsync(x => x.Id, x => x.InventoryUnitCost ?? 0m, token);
++                        var sourceSaleLines = await db.SalesInvoiceLines.AsNoTracking()
++                            .Where(x => x.BusinessId == actor.BusinessId && sourceLineIds.Contains(x.Id))
++                            .ToListAsync(token);
++                        var saleCosts = sourceSaleLines.ToDictionary(
++                            x => x.Id,
++                            x => effectiveSalesLineCosts.GetValueOrDefault(x.Id, x.InventoryUnitCost ?? 0m));
+                         var totalQty = sourceLines.Sum(x => x.Quantity);
+                         var totalCost = sourceLines.Sum(x => x.Quantity * saleCosts.GetValueOrDefault(x.SourceInvoiceLineId));
+                         var returnUnitCost = decimal.Round(totalCost / totalQty, 8, MidpointRounding.AwayFromZero);
+                         AppendMovementRevision(movementItem, effectiveMovement.EffectiveQuantity,
+                             returnUnitCost, returnUnitCost);
+-                        foreach (var returnLine in sourceLines)
+-                            returnLine.ReviseInventoryUnitCost(saleCosts.GetValueOrDefault(returnLine.SourceInvoiceLineId));
+                         effectiveMovement = effectiveMovementValues[movementItem.Id];
+                     }
+                     balance.ApplyInbound(effectiveMovement.EffectiveQuantity,
+@@ -963,9 +967,12 @@
+                     AppendMovementRevision(movementItem, effectiveMovement.EffectiveQuantity, appliedCost, appliedCost);
+                     if (movementItem.SourceType == "SalesInvoice" && movementItem.SourceId.HasValue)
+                     {
+-                        var saleLines = await db.SalesInvoiceLines.Where(x => x.BusinessId == actor.BusinessId &&
+-                            x.InvoiceId == movementItem.SourceId.Value && x.ProductId == productId).ToListAsync(token);
+-                        foreach (var saleLine in saleLines) saleLine.SetInventoryUnitCost(appliedCost);
++                        var saleLines = await db.SalesInvoiceLines.AsNoTracking()
++                            .Where(x => x.BusinessId == actor.BusinessId &&
++                                x.InvoiceId == movementItem.SourceId.Value && x.ProductId == productId)
++                            .ToListAsync(token);
++                        foreach (var saleLine in saleLines)
++                            effectiveSalesLineCosts[saleLine.Id] = appliedCost;
+                     }
+                     else if (movementItem.SourceType == "PURCHASE_RETURN" && movementItem.SourceId.HasValue)
+                     {
