@@ -1,6 +1,6 @@
 
 name: Backend Build and Test
-# Purchasing audit regression verification - patch format validated
+# Purchasing audit regression verification - exact hunk context validated
 
 on:
   push:
