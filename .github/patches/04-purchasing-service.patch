@@ -1,0 +1,127 @@
+--- a/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs
++++ b/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs
+@@ -691,0 +692,21 @@
++        var movementIds = movements.Select(x => x.Id).ToArray();
++        List<InventoryMovementRevision> movementRevisions = movementIds.Length == 0
++            ? []
++            : await db.InventoryMovementRevisions
++                .Where(x => x.BusinessId == actor.BusinessId && movementIds.Contains(x.InventoryMovementId))
++                .OrderBy(x => x.InventoryMovementId)
++                .ThenBy(x => x.RevisionNumber)
++                .ToListAsync(token);
++        var latestMovementRevisions = movementRevisions
++            .GroupBy(x => x.InventoryMovementId)
++            .ToDictionary(x => x.Key, x => x.OrderByDescending(r => r.RevisionNumber).First());
++        var effectiveMovementValues = movements.ToDictionary(
++            x => x.Id,
++            x => latestMovementRevisions.TryGetValue(x.Id, out var revision)
++                ? (EffectiveQuantity: revision.EffectiveQuantity, EffectiveUnitCost: revision.EffectiveUnitCost,
++                    EffectiveOriginalUnitCost: revision.EffectiveOriginalUnitCost)
++                : (EffectiveQuantity: x.Quantity, EffectiveUnitCost: x.UnitCost,
++                    EffectiveOriginalUnitCost: x.OriginalUnitCost));
++        var nextMovementRevisionNumbers = movementRevisions
++            .GroupBy(x => x.InventoryMovementId)
++            .ToDictionary(x => x.Key, x => x.Max(r => r.RevisionNumber));
+@@ -703 +724,8 @@
+-            MovementValuations = movements.Select(x => new { x.Id, x.ProductId, x.Type, x.Quantity, x.UnitCost, x.TotalCost, x.OccurredAtUtc, x.SourceType, x.SourceId })
++            MovementValuations = movements.Select(x => new
++            {
++                x.Id, x.ProductId, x.Type,
++                Quantity = effectiveMovementValues[x.Id].EffectiveQuantity,
++                UnitCost = effectiveMovementValues[x.Id].EffectiveUnitCost,
++                TotalCost = decimal.Round(effectiveMovementValues[x.Id].EffectiveQuantity * effectiveMovementValues[x.Id].EffectiveUnitCost, 3, MidpointRounding.AwayFromZero),
++                x.OccurredAtUtc, x.SourceType, x.SourceId
++            })
+@@ -811,0 +840,33 @@
++
++        void AppendMovementRevision(
++            InventoryMovement movement,
++            decimal effectiveQuantity,
++            decimal effectiveUnitCost,
++            decimal effectiveOriginalUnitCost)
++        {
++            if (effectiveMovementValues.TryGetValue(movement.Id, out var current) &&
++                current.EffectiveQuantity == effectiveQuantity &&
++                current.EffectiveUnitCost == effectiveUnitCost &&
++                current.EffectiveOriginalUnitCost == effectiveOriginalUnitCost)
++                return;
++
++            var nextRevision = nextMovementRevisionNumbers.GetValueOrDefault(movement.Id) + 1;
++            db.InventoryMovementRevisions.Add(new InventoryMovementRevision(
++                actor.BusinessId,
++                movement.Id,
++                nextRevision,
++                effectiveQuantity,
++                effectiveUnitCost,
++                effectiveOriginalUnitCost,
++                invoice.Id,
++                request.Reason,
++                now,
++                actor.UserId));
++
++            effectiveMovementValues[movement.Id] = (
++                EffectiveQuantity: effectiveQuantity,
++                EffectiveUnitCost: effectiveUnitCost,
++                EffectiveOriginalUnitCost: effectiveOriginalUnitCost);
++            nextMovementRevisionNumbers[movement.Id] = nextRevision;
++        }
++
+@@ -823,2 +884,3 @@
+-                    db.InventoryMovements.Remove(movement);
+-                    movements.Remove(movement);
++                    var existingValue = effectiveMovementValues[movement.Id];
++                    AppendMovementRevision(movement, 0m, existingValue.EffectiveUnitCost,
++                        existingValue.EffectiveOriginalUnitCost);
+@@ -831,0 +894 @@
++                var tomanUnitCost = decimal.Round(originalUnitCost * invoice.TomanPerUnitSnapshot, 8, MidpointRounding.AwayFromZero);
+@@ -833 +896 @@
+-                    movement.RevisePurchaseReceipt(qty, originalUnitCost, invoice.TomanPerUnitSnapshot);
++                    AppendMovementRevision(movement, qty, tomanUnitCost, originalUnitCost);
+@@ -836 +898,0 @@
+-                    var tomanUnitCost = decimal.Round(originalUnitCost * invoice.TomanPerUnitSnapshot, 8, MidpointRounding.AwayFromZero);
+@@ -841,0 +904,5 @@
++                    effectiveMovementValues[movement.Id] = (
++                        EffectiveQuantity: qty,
++                        EffectiveUnitCost: tomanUnitCost,
++                        EffectiveOriginalUnitCost: originalUnitCost);
++                    nextMovementRevisionNumbers[movement.Id] = 0;
+@@ -855 +922,8 @@
+-                .Any(g => g.Select(x => new { x.Type, x.SourceType, x.SourceId, x.UnitCost }).Distinct().Count() > 1);
++                .Any(g => g.Select(x => new
++                {
++                    x.Type,
++                    x.SourceType,
++                    x.SourceId,
++                    EffectiveQuantity = effectiveMovementValues[x.Id].EffectiveQuantity,
++                    EffectiveUnitCost = effectiveMovementValues[x.Id].EffectiveUnitCost
++                }).Distinct().Count() > 1);
+@@ -859,0 +934,4 @@
++                var effectiveMovement = effectiveMovementValues[movementItem.Id];
++                if (effectiveMovement.EffectiveQuantity == 0m)
++                    continue;
++
+@@ -873 +951,2 @@
+-                        movementItem.ReviseValuationCost(returnUnitCost);
++                        AppendMovementRevision(movementItem, effectiveMovement.EffectiveQuantity,
++                            returnUnitCost, returnUnitCost);
+@@ -875,0 +955 @@
++                        effectiveMovement = effectiveMovementValues[movementItem.Id];
+@@ -877 +957,2 @@
+-                    balance.ApplyInbound(movementItem.Quantity, movementItem.UnitCost, movementItem.OccurredAtUtc);
++                    balance.ApplyInbound(effectiveMovement.EffectiveQuantity,
++                        effectiveMovement.EffectiveUnitCost, movementItem.OccurredAtUtc);
+@@ -881,2 +962,2 @@
+-                    var appliedCost = balance.ApplyOutbound(movementItem.Quantity, true, movementItem.OccurredAtUtc);
+-                    movementItem.ReviseValuationCost(appliedCost);
++                    var appliedCost = balance.ApplyOutbound(effectiveMovement.EffectiveQuantity, true, movementItem.OccurredAtUtc);
++                    AppendMovementRevision(movementItem, effectiveMovement.EffectiveQuantity, appliedCost, appliedCost);
+@@ -909 +990,8 @@
+-            MovementValuations = movements.Select(x => new { x.Id, x.ProductId, x.Type, x.Quantity, x.UnitCost, x.TotalCost, x.OccurredAtUtc, x.SourceType, x.SourceId })
++            MovementValuations = movements.Select(x => new
++            {
++                x.Id, x.ProductId, x.Type,
++                Quantity = effectiveMovementValues[x.Id].EffectiveQuantity,
++                UnitCost = effectiveMovementValues[x.Id].EffectiveUnitCost,
++                TotalCost = decimal.Round(effectiveMovementValues[x.Id].EffectiveQuantity * effectiveMovementValues[x.Id].EffectiveUnitCost, 3, MidpointRounding.AwayFromZero),
++                x.OccurredAtUtc, x.SourceType, x.SourceId
++            })
