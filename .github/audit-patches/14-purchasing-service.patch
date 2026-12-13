@@ -123,15 +123,15 @@
 +            var hash = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
 +            requestedAttachments.Add((fileName, attachment.ContentType, hash));
 +        }
-
-        var stored = existingAttachments
-            .Select(x => (x.FileName, x.ContentType, x.Sha256))
-            .OrderBy(x => x.FileName, StringComparer.Ordinal).ThenBy(x => x.ContentType, StringComparer.Ordinal).ThenBy(x => x.Sha256, StringComparer.Ordinal)
-            .ToArray();
-        var requested = requestedAttachments
-            .OrderBy(x => x.FileName, StringComparer.Ordinal).ThenBy(x => x.ContentType, StringComparer.Ordinal).ThenBy(x => x.Sha256, StringComparer.Ordinal)
-            .ToArray();
-        return stored.SequenceEqual(requested);
-    }
++
++        var stored = existingAttachments
++            .Select(x => (x.FileName, x.ContentType, x.Sha256))
++            .OrderBy(x => x.FileName, StringComparer.Ordinal).ThenBy(x => x.ContentType, StringComparer.Ordinal).ThenBy(x => x.Sha256, StringComparer.Ordinal)
++            .ToArray();
++        var requested = requestedAttachments
++            .OrderBy(x => x.FileName, StringComparer.Ordinal).ThenBy(x => x.ContentType, StringComparer.Ordinal).ThenBy(x => x.Sha256, StringComparer.Ordinal)
++            .ToArray();
++        return stored.SequenceEqual(requested);
++    }
 
     private async Task<PurchaseDeliveryInvoiceResponse?> ToDeliveryResponseAsync(Guid businessId, Guid invoiceId, CancellationToken token)
