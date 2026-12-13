@@ -100,10 +100,10 @@ jobs:
           for relative in files:
               path = root / relative
               data = path.read_bytes()
-              path.write_bytes(data.replace(b"\\r\\n", b"\\n"))
+              path.write_bytes(data.replace(b"\r\n", b"\n"))
           PY
 
-          command -v patch >/dev/null || sudo apt-get update && sudo apt-get install -y patch
+          if ! command -v patch >/dev/null; then sudo apt-get update && sudo apt-get install -y patch; fi
           for patch_file in .github/patches/*.patch; do
             echo "Applying $patch_file"
             patch --batch --fuzz=0 -p1 -d "$PROJECT_ROOT" < "$patch_file"
