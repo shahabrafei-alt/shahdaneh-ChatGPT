@@ -140,6 +140,58 @@ jobs:
           test -f "$PROJECT_ROOT/database/migrations/inventory/024_inventory_movement_valuation_revisions.sql"
           echo "Backend corrections applied, including purchase-return alert linkage."
           
+      - name: Apply purchasing audit hardening
+        id: purchasing_audit
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          PROJECT_ROOT="shahdaneh_step2/shahdaneh"
+          SERVICE="$PROJECT_ROOT/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs"
+          TESTS="$PROJECT_ROOT/tests/Shahdaneh.IntegrationTests/Api/PurchasingPaymentReturnFlowTests.cs"
+          README="$PROJECT_ROOT/apps/backend/Shahdaneh.Api/Modules/Purchasing/README.md"
+
+          if grep -Fq 'IsSameReturnRequestAsync(' "$SERVICE" &&
+             grep -Fq 'matchesOriginalPayload' "$SERVICE" &&
+             grep -Fq 'دریافت پیوست مرجوعی خرید برای این نقش مجاز نیست.' "$SERVICE" &&
+             grep -Fq 'Assert.Equal(paid.TotalPaid, repeatedInvoice.TotalPaid)' "$TESTS" &&
+             grep -Fq 'Assert.Equal(HttpStatusCode.Conflict, conflictingReturnReplay.StatusCode);' "$TESTS" &&
+             grep -Fq 'Assert.Equal(HttpStatusCode.Forbidden, sellerAttachment.StatusCode)' "$TESTS" &&
+             grep -Fq 'payload-bound retry rule' "$README"; then
+            echo "Purchasing audit hardening is already present; patch overlay skipped."
+            exit 0
+          fi
+
+          if grep -Fq 'IsSameReturnRequestAsync(' "$SERVICE" ||
+             grep -Fq 'partialPaymentRequest' "$TESTS" ||
+             grep -Fq 'payload-bound retry rule' "$README"; then
+            echo "::error::A partial purchasing audit patch set was detected; refusing to apply duplicate or incomplete patches."
+            exit 1
+          fi
+
+          if ! command -v patch >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y patch
+          fi
+
+          for patch_file in \
+            .github/audit-patches/14-purchasing-service.patch \
+            .github/audit-patches/15-purchasing-tests.patch \
+            .github/audit-patches/16-purchasing-readme.patch; do
+            echo "Applying $patch_file"
+            patch --batch --fuzz=0 -p1 -d "$PROJECT_ROOT" < "$patch_file"
+          done
+
+          grep -Fq 'IsSameReturnRequestAsync(' "$SERVICE"
+          grep -Fq 'matchesOriginalPayload' "$SERVICE"
+          grep -Fq 'دریافت پیوست مرجوعی خرید برای این نقش مجاز نیست.' "$SERVICE"
+          grep -Fq 'Assert.Equal(paid.TotalPaid, repeatedInvoice.TotalPaid)' "$TESTS"
+          grep -Fq 'Assert.Equal(HttpStatusCode.Conflict, conflictingReturnReplay.StatusCode);' "$TESTS"
+          grep -Fq 'Assert.Equal(HttpStatusCode.Forbidden, sellerAttachment.StatusCode)' "$TESTS"
+          grep -Fq 'payload-bound retry rule' "$README"
+          echo "Purchasing audit hardening applied and verified."
+          
       - name: Diagnose JWT test configuration
         id: jwt_diagnostics
         continue-on-error: true
@@ -275,7 +327,7 @@ jobs:
 
       - name: Package verified project archive
         id: package_project
-        if: steps.checkout.outcome == 'success' && steps.extract.outcome == 'success' && steps.backend_corrections.outcome == 'success' && steps.migrations.outcome == 'success' && steps.project_files.outcome == 'success' && steps.build.outcome == 'success' && steps.unit_tests.outcome == 'success' && steps.integration_tests.outcome == 'success'
+        if: steps.checkout.outcome == 'success' && steps.extract.outcome == 'success' && steps.backend_corrections.outcome == 'success' && steps.purchasing_audit.outcome == 'success' && steps.migrations.outcome == 'success' && steps.project_files.outcome == 'success' && steps.build.outcome == 'success' && steps.unit_tests.outcome == 'success' && steps.integration_tests.outcome == 'success'
         continue-on-error: true
         shell: bash
         run: |
@@ -325,6 +377,7 @@ jobs:
           CHECKOUT_RESULT: ${{ steps.checkout.outcome }}
           EXTRACT_RESULT: ${{ steps.extract.outcome }}
           CORRECTIONS_RESULT: ${{ steps.backend_corrections.outcome }}
+          PURCHASING_AUDIT_RESULT: ${{ steps.purchasing_audit.outcome }}
           PACKAGE_RESULT: ${{ steps.package_project.outcome }}
           FINAL_ARCHIVE_RESULT: ${{ steps.upload_final_project.outcome }}
           JWT_RESULT: ${{ steps.jwt_diagnostics.outcome }}
@@ -357,6 +410,7 @@ jobs:
           report_step "Checkout repository" "$CHECKOUT_RESULT"
           report_step "Extract and verify archive" "$EXTRACT_RESULT"
           report_step "Apply backend corrections" "$CORRECTIONS_RESULT"
+          report_step "Purchasing audit hardening" "$PURCHASING_AUDIT_RESULT"
           report_step "JWT diagnostics" "$JWT_RESULT"
           report_step "Install PostgreSQL client" "$POSTGRES_CLIENT_RESULT"
           report_step "Set up .NET" "$DOTNET_RESULT"
