@@ -7,7 +7,7 @@
 @@ -336,0 +340,2 @@
 +            b.HasAlternateKey(x => new { x.BusinessId, x.Id })
 +                .HasName("AK_inventory_movements_BusinessId_Id");
-@@ -432,0 +438,35 @@
+@@ -432,0 +438,34 @@
 +        });
 +
 +        modelBuilder.Entity<InventoryMovementRevision>(b =>
@@ -42,4 +42,3 @@
 +
 +            b.HasIndex(x => new { x.BusinessId, x.CorrectionInvoiceId })
 +                .HasDatabaseName("IX_inventory_movement_revisions_CorrectionInvoice");
-+        });
