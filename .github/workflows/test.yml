@@ -1,4 +1,3 @@
-
 name: Backend Build and Test
 # Purchasing audit regression verification - exact hunk context validated
 
@@ -293,6 +292,7 @@ jobs:
             database/migrations/purchasing/022_purchase_payment_approval.sql
             database/migrations/purchasing/023_purchase_ancillary_cost_attachments.sql
             database/migrations/inventory/024_inventory_movement_valuation_revisions.sql
+            database/migrations/finance/025_finance_core.sql
           )
 
           for file in "${migrations[@]}"; do
