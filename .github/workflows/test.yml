@@ -293,6 +293,7 @@ jobs:
             database/migrations/purchasing/023_purchase_ancillary_cost_attachments.sql
             database/migrations/inventory/024_inventory_movement_valuation_revisions.sql
             database/migrations/finance/025_finance_core.sql
+            database/migrations/finance/026_finance_adjustments_transfers.sql
           )
 
           for file in "${migrations[@]}"; do
