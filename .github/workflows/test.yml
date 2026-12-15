@@ -294,6 +294,7 @@ jobs:
             database/migrations/inventory/024_inventory_movement_valuation_revisions.sql
             database/migrations/finance/025_finance_core.sql
             database/migrations/finance/026_finance_adjustments_transfers.sql
+            database/migrations/finance/027_sales_draft_payment_account.sql
           )
 
           for file in "${migrations[@]}"; do
