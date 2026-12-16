@@ -47,18 +47,20 @@ purchases = ROOT / "apps/web/src/app/purchases/page.tsx"
 purchase_source = purchases.read_text(encoding="utf-8")
 if 'import Link from "next/link";' not in purchase_source:
     replace_once(purchases, '"use client";\n\n', '"use client";\n\nimport Link from "next/link";\n')
-replace_once(
-    purchases,
-    """type DraftLine = { productId: string; quantity: string; unitPurchasePrice: string; lineDiscountAmount: string; taxRate: string; isTaxRecoverable: boolean };
+purchase_source = purchases.read_text(encoding="utf-8")
+if "type DeliveryQueueLine =" not in purchase_source:
+    replace_once(
+        purchases,
+        """type DraftLine = { productId: string; quantity: string; unitPurchasePrice: string; lineDiscountAmount: string; taxRate: string; isTaxRecoverable: boolean };
 """,
-    """type DraftLine = { productId: string; quantity: string; unitPurchasePrice: string; lineDiscountAmount: string; taxRate: string; isTaxRecoverable: boolean };
+        """type DraftLine = { productId: string; quantity: string; unitPurchasePrice: string; lineDiscountAmount: string; taxRate: string; isTaxRecoverable: boolean };
 type DeliveryQueueLine = { invoiceLineId: string; productId: string; productName: string; expectedQuantity: number };
 type DeliveryQueueRow = { invoiceId: string; supplierName: string; status: number; internalInvoiceNumber?: string | null; invoiceDate: string; version: number; currencyCode?: string; lines?: DeliveryQueueLine[] };
 type PurchaseReturnRecord = { id: string; returnAmount: number; status: number };
 type PurchasePaymentRecord = { id: string; amount: number; isPosted: boolean; isRejected: boolean };
 type PurchaseDiscrepancyRecord = { id: string; description: string };
 """
-)
+    )
 replace_once(purchases, "const [returnRequests, setReturnRequests] = useState<any[]>([]);", "const [returnRequests, setReturnRequests] = useState<PurchaseReturnRecord[]>([]);")
 replace_once(purchases, "const [paymentRecords, setPaymentRecords] = useState<any[]>([]);", "const [paymentRecords, setPaymentRecords] = useState<PurchasePaymentRecord[]>([]);")
 replace_once(purchases, "const [discrepancies, setDiscrepancies] = useState<any[]>([]);", "const [discrepancies, setDiscrepancies] = useState<PurchaseDiscrepancyRecord[]>([]);")
