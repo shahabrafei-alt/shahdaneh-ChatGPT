@@ -365,7 +365,7 @@ jobs:
               ""
           ]
           readme_lines = readme_lines[:section_start] + web_section + readme_lines[section_end:]
-          readme_text = "\\n".join(readme_lines).rstrip() + "\\n"
+          readme_text = "\n".join(readme_lines).rstrip() + "\n"
           readme_text = readme_text.replace("در GitHub Actions، اجرای شماره ۱۵۰", "در GitHub Actions، اجرای شماره ۱۵۷", 1)
           readme.write_text(readme_text, encoding="utf-8", newline="")
 
