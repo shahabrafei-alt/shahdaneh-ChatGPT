@@ -202,8 +202,10 @@ purchase_source = purchases.read_text(encoding="utf-8")
 if 'import { useRouter } from "next/navigation";' not in purchase_source:
     replace_once(purchases, 'import Link from "next/link";',
                  'import Link from "next/link";\nimport { useRouter } from "next/navigation";')
-replace_once(purchases, "export default function PurchasesPage() {",
-             "export default function PurchasesPage() {\n  const router = useRouter();")
+purchase_source = purchases.read_text(encoding="utf-8")
+if "const router = useRouter();" not in purchase_source:
+    replace_once(purchases, "export default function PurchasesPage() {",
+                 "export default function PurchasesPage() {\\n  const router = useRouter();")
 replace_once(purchases, 'if (response.status === 401) window.location.href = "/login";',
              'if (response.status === 401) router.replace("/login");')
 replace_once(purchases, """    return data as T;
