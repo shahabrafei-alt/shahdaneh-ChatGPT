@@ -57,9 +57,9 @@ type PurchasePaymentRecord = { id: string; amount: number; isPosted: boolean; is
 type PurchaseDiscrepancyRecord = { id: string; description: string };
 """
 )
-replace_once(purchases, "useState<any[]>([])", "useState<PurchaseReturnRecord[]>([])")
-replace_once(purchases, "useState<any[]>([])", "useState<PurchasePaymentRecord[]>([])")
-replace_once(purchases, "useState<any[]>([])", "useState<PurchaseDiscrepancyRecord[]>([])")
+replace_once(purchases, "const [returnRequests, setReturnRequests] = useState<any[]>([]);", "const [returnRequests, setReturnRequests] = useState<PurchaseReturnRecord[]>([]);")
+replace_once(purchases, "const [paymentRecords, setPaymentRecords] = useState<any[]>([]);", "const [paymentRecords, setPaymentRecords] = useState<PurchasePaymentRecord[]>([]);")
+replace_once(purchases, "const [discrepancies, setDiscrepancies] = useState<any[]>([]);", "const [discrepancies, setDiscrepancies] = useState<PurchaseDiscrepancyRecord[]>([]);")
 replace_once(
     purchases,
     """  const request = useCallback(async (path: string, method = "GET", body?: unknown) => {
