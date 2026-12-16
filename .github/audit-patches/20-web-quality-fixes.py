@@ -85,10 +85,10 @@ replace_once(
     });
     const data: unknown = response.status === 204 ? null : await response.json().catch(() => null);
     const errorData = data as { detail?: string; title?: string } | null;
-    if (response.status === 401) window.location.href = "/login";
+    if (response.status === 401) router.replace("/login");
     if (!response.ok) throw new Error(errorData?.detail || errorData?.title || "عملیات انجام نشد.");
     return data as T;
-  }, []);"""
+  }, [router]);"""
 )
 replace_once(
     purchases,
