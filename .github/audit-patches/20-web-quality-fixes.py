@@ -192,4 +192,66 @@ effect = """  useEffect(() => {
 """
 replace_once(stocktaking, load_block, load_block + effect)
 
+
+# Use Next.js navigation from the purchase client component.
+replace_once(purchases, 'import Link from "next/link";',
+             'import Link from "next/link";\nimport { useRouter } from "next/navigation";')
+replace_once(purchases, "export default function PurchasesPage() {",
+             "export default function PurchasesPage() {\n  const router = useRouter();")
+replace_once(purchases, 'if (response.status === 401) window.location.href = "/login";',
+             'if (response.status === 401) router.replace("/login");')
+replace_once(purchases, """    return data as T;
+  }, []);""",
+             """    return data as T;
+  }, [router]);""")
+
+api_client = ROOT / "apps/web/src/lib/api.ts"
+replace_once(api_client, 'window.location.assign("/login");',
+             'window.location.replace("/login");')
+
+# Make the shareholders refresh callback stable without reading stale state.
+shareholders = ROOT / "apps/web/src/app/shareholders/page.tsx"
+replace_once(shareholders, 'import { useEffect, useState } from "react";',
+             'import { useCallback, useEffect, useState } from "react";')
+replace_once(
+    shareholders,
+    """  async function refresh(){
+    const [value,financialAccounts,me]=await Promise.all([api<Overview>("shareholders"),api<Account[]>("finance/accounts"),api<{roleCode:string}>("me")]);
+    const users=me.roleCode==="Admin"?await api<User[]>("users"):[];
+    setOverview(value);setManagers(users.filter(u=>u.isActive&&u.roleCode==="Admin"));setAccounts(financialAccounts.filter(a=>a.isActive&&a.kind==="bank"));
+    if(!selected && value.shareholders[0])setSelected(value.shareholders[0].id);
+    if(!accountId&&financialAccounts.find(a=>a.isActive&&a.kind==="bank"))setAccountId(financialAccounts.find(a=>a.isActive&&a.kind==="bank")!.id);
+  }
+  useEffect(()=>{refresh().catch(e=>setError(e instanceof Error?e.message:"دریافت سهام‌داران انجام نشد."));},[]);""",
+    """  const refresh = useCallback(async () => {
+    const [value,financialAccounts,me]=await Promise.all([api<Overview>("shareholders"),api<Account[]>("finance/accounts"),api<{roleCode:string}>("me")]);
+    const users=me.roleCode==="Admin"?await api<User[]>("users"):[];
+    setOverview(value);setManagers(users.filter(u=>u.isActive&&u.roleCode==="Admin"));setAccounts(financialAccounts.filter(a=>a.isActive&&a.kind==="bank"));
+    setSelected(current => current || value.shareholders[0]?.id || "");
+    const defaultBank = financialAccounts.find(a=>a.isActive&&a.kind==="bank");
+    setAccountId(current => current || defaultBank?.id || "");
+  }, []);
+  useEffect(()=>{refresh().catch(e=>setError(e instanceof Error?e.message:"دریافت سهام‌داران انجام نشد."));},[refresh]);"""
+)
+
+# Keep the supplier list loader synchronized with its filter dependency.
+suppliers = ROOT / "apps/web/src/app/suppliers/page.tsx"
+replace_once(suppliers, 'import { useEffect, useState } from "react";',
+             'import { useCallback, useEffect, useState } from "react";')
+replace_once(
+    suppliers,
+    """  async function refresh() { setItems(await api<Supplier[]>(\x60suppliers?includeInactive=\x24{showInactive}\x60)); }
+  useEffect(() => {
+    api<{ permissions: Record<string, string> }>("me").then(me => setCanEdit(me.permissions.suppliers === "edit")).catch(() => setCanEdit(false));
+    refresh().catch(e => setError(e instanceof Error ? e.message : "دریافت تأمین‌کنندگان انجام نشد."));
+  }, [showInactive]);""",
+    """  const refresh = useCallback(async () => {
+    setItems(await api<Supplier[]>(\x60suppliers?includeInactive=\x24{showInactive}\x60));
+  }, [showInactive]);
+  useEffect(() => {
+    api<{ permissions: Record<string, string> }>("me").then(me => setCanEdit(me.permissions.suppliers === "edit")).catch(() => setCanEdit(false));
+    refresh().catch(e => setError(e instanceof Error ? e.message : "دریافت تأمین‌کنندگان انجام نشد."));
+  }, [showInactive, refresh]);"""
+)
+
 print("Web quality fixes applied.")
