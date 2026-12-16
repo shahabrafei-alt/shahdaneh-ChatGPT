@@ -298,6 +298,7 @@ jobs:
             database/migrations/finance/028_purchase_payment_account.sql
             database/migrations/purchasing/029_supplier_refund_receipts.sql
             database/migrations/shareholders/030_shareholders.sql
+            database/migrations/production/031_waste_and_mixes.sql
           )
 
           for file in "${migrations[@]}"; do
