@@ -247,7 +247,19 @@ jobs:
 
           PROJECT_ROOT="shahdaneh_step2/shahdaneh"
           cat .github/audit-patches/19-web-phase1.part*.b64 > "$RUNNER_TEMP/web-phase1.b64"
-          base64 --decode "$RUNNER_TEMP/web-phase1.b64" | xz -dc | python3 - "$PROJECT_ROOT"
+          base64 --decode "$RUNNER_TEMP/web-phase1.b64" | xz -dc | python3 -c '
+          import sys
+          raw = sys.stdin.buffer.read()
+          source = raw.decode("utf-8", errors="surrogateescape")
+          source = "".join(
+              bytes([ord(ch) - 0xDC00]).decode("cp1252", errors="replace")
+              if 0xDC80 <= ord(ch) <= 0xDCFF else ch
+              for ch in source
+          )
+          project_root = sys.argv[1]
+          sys.argv = ["<web-phase1>", project_root]
+          exec(compile(source, "<web-phase1>", "exec"))
+          ' "$PROJECT_ROOT"
 
           test -f "$PROJECT_ROOT/apps/web/src/components/AppShell.tsx"
           test -f "$PROJECT_ROOT/apps/web/src/app/sales/page.tsx"
