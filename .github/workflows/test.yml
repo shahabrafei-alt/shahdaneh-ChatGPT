@@ -7,7 +7,6 @@ on:
     paths:
       - 'shahdaneh_project.zip'
       - '.github/workflows/test.yml'
-      - '.github/audit-patches/**'
   workflow_dispatch:
 
 permissions:
@@ -239,6 +238,27 @@ jobs:
           grep -Fq 'changedRunNote' "$PROJECT_ROOT/tests/Shahdaneh.IntegrationTests/Api/ProductionFlowTests.cs"
           echo "Finance, shareholders and production hardening verified."
 
+      - name: Apply Web phase-one source and documentation
+        id: web_phase1
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          PROJECT_ROOT="shahdaneh_step2/shahdaneh"
+          cat .github/audit-patches/19-web-phase1.part*.b64 > "$RUNNER_TEMP/web-phase1.b64"
+          base64 --decode "$RUNNER_TEMP/web-phase1.b64" | xz -dc | python3 - "$PROJECT_ROOT"
+
+          test -f "$PROJECT_ROOT/apps/web/src/components/AppShell.tsx"
+          test -f "$PROJECT_ROOT/apps/web/src/app/sales/page.tsx"
+          test -f "$PROJECT_ROOT/apps/web/src/app/stocktaking/page.tsx"
+          test -f "$PROJECT_ROOT/apps/web/src/app/users/page.tsx"
+          test -f "$PROJECT_ROOT/apps/web/src/app/suppliers/page.tsx"
+          test -f "$PROJECT_ROOT/apps/web/src/app/finance/page.tsx"
+          test -f "$PROJECT_ROOT/apps/web/src/app/shareholders/page.tsx"
+          test -f "$PROJECT_ROOT/docs/releases/web-phase1.md"
+          echo "Web phase-one source and documentation applied."
+
       - name: Diagnose JWT test configuration
         id: jwt_diagnostics
         continue-on-error: true
@@ -380,9 +400,29 @@ jobs:
         shell: bash
         run: dotnet test tests/Shahdaneh.IntegrationTests/Shahdaneh.IntegrationTests.csproj --configuration Release
 
+      - name: Set up Node.js for the web app
+        id: node_setup
+        continue-on-error: true
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+
+      - name: Build web app
+        id: web_build
+        continue-on-error: true
+        working-directory: shahdaneh_step2/shahdaneh/apps/web
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          npm run build
+          test -f package-lock.json
+
       - name: Package verified project archive
         id: package_project
-        if: steps.checkout.outcome == 'success' && steps.extract.outcome == 'success' && steps.backend_corrections.outcome == 'success' && steps.purchasing_audit.outcome == 'success' && steps.purchasing_timestamp_fix.outcome == 'success' && steps.module_audit.outcome == 'success' && steps.migrations.outcome == 'success' && steps.project_files.outcome == 'success' && steps.build.outcome == 'success' && steps.unit_tests.outcome == 'success' && steps.integration_tests.outcome == 'success'
+        if: steps.checkout.outcome == 'success' && steps.extract.outcome == 'success' && steps.backend_corrections.outcome == 'success' && steps.purchasing_audit.outcome == 'success' && steps.purchasing_timestamp_fix.outcome == 'success' && steps.module_audit.outcome == 'success' && steps.web_phase1.outcome == 'success' && steps.node_setup.outcome == 'success' && steps.web_build.outcome == 'success' && steps.migrations.outcome == 'success' && steps.project_files.outcome == 'success' && steps.build.outcome == 'success' && steps.unit_tests.outcome == 'success' && steps.integration_tests.outcome == 'success'
         continue-on-error: true
         shell: bash
         run: |
@@ -392,11 +432,13 @@ jobs:
           ARCHIVE="$RUNNER_TEMP/shahdaneh_project.zip"
           rm -f "$ARCHIVE"
           zip -qr "$ARCHIVE" shahdaneh_step2 \
-            -x '*/bin/*' '*/obj/*' '*/TestResults/*' '*/.vs/*' '*/.git/*'
+            -x '*/bin/*' '*/obj/*' '*/TestResults/*' '*/.vs/*' '*/.git/*' '*/node_modules/*' '*/.next/*' '*/out/*'
           unzip -t "$ARCHIVE"
           unzip -l "$ARCHIVE" | grep -q 'shahdaneh_step2/shahdaneh/Shahdaneh.sln'
           unzip -l "$ARCHIVE" | grep -q 'shahdaneh_step2/shahdaneh/database/migrations/inventory/024_inventory_movement_valuation_revisions.sql'
           unzip -l "$ARCHIVE" | grep -q 'shahdaneh_step2/shahdaneh/database/migrations/governance/032_idempotency_payload_and_recipe_snapshot.sql'
+          unzip -l "$ARCHIVE" | grep -q 'shahdaneh_step2/shahdaneh/apps/web/package-lock.json'
+          unzip -l "$ARCHIVE" | grep -q 'shahdaneh_step2/shahdaneh/apps/web/src/components/AppShell.tsx'
           echo "Verified archive created: $ARCHIVE"
 
       - name: Upload final verified project archive
@@ -465,6 +507,9 @@ jobs:
           UNIT_TESTS_RESULT: ${{ steps.unit_tests.outcome }}
           INTEGRATION_TESTS_RESULT: ${{ steps.integration_tests.outcome }}
           MODULE_AUDIT_RESULT: ${{ steps.module_audit.outcome }}
+          WEB_PHASE1_RESULT: ${{ steps.web_phase1.outcome }}
+          NODE_SETUP_RESULT: ${{ steps.node_setup.outcome }}
+          WEB_BUILD_RESULT: ${{ steps.web_build.outcome }}
         run: |
           failed=0
 
@@ -481,7 +526,7 @@ jobs:
           }
 
           echo "========================================"
-          echo "SHAHDANEH BACKEND CI - FINAL REPORT"
+          echo "SHAHDANEH BACKEND + WEB CI - FINAL REPORT"
           echo "========================================"
 
           report_step "Checkout repository" "$CHECKOUT_RESULT"
@@ -490,6 +535,7 @@ jobs:
           report_step "Purchasing audit hardening" "$PURCHASING_AUDIT_RESULT"
           report_step "Payment idempotency timestamp fix" "$PURCHASING_TIMESTAMP_RESULT"
           report_step "Finance/shareholders/production hardening" "$MODULE_AUDIT_RESULT"
+          report_step "Apply Web phase-one source" "$WEB_PHASE1_RESULT"
           report_step "JWT diagnostics" "$JWT_RESULT"
           report_step "Install PostgreSQL client" "$POSTGRES_CLIENT_RESULT"
           report_step "Set up .NET" "$DOTNET_RESULT"
@@ -498,6 +544,8 @@ jobs:
           report_step "Backend build" "$BUILD_RESULT"
           report_step "Unit tests" "$UNIT_TESTS_RESULT"
           report_step "Integration tests" "$INTEGRATION_TESTS_RESULT"
+          report_step "Set up Node.js 26" "$NODE_SETUP_RESULT"
+          report_step "Web production build" "$WEB_BUILD_RESULT"
           report_step "Package verified project archive" "$PACKAGE_RESULT"
           report_step "Upload final project archive" "$FINAL_ARCHIVE_RESULT"
           report_step "Publish repository archive" "$REPOSITORY_ARCHIVE_RESULT"
