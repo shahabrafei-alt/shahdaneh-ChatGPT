@@ -402,6 +402,7 @@ jobs:
               release.write_text(release_text.rstrip() + chr(10) * 2 + verification, encoding="utf-8", newline="")
           PY
 
+          python3 .github/audit-patches/20-web-quality-fixes.py
           test -f "shahdaneh_step2/shahdaneh/apps/web/eslint.config.mjs"
           grep -Fq 'let refreshedTokens: TokenResponse | null = null;' "shahdaneh_step2/shahdaneh/apps/web/src/app/backend/[...path]/route.ts"
           grep -Fq 'Node.js 26' "shahdaneh_step2/shahdaneh/README.md"
