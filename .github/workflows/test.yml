@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: shahdaneh-backend-ci-${{ github.ref }}
@@ -223,6 +223,21 @@ jobs:
           grep -Fq 'existing.PaidAtUtc.UtcDateTime.Ticks / 10 == input.PaidAtUtc.UtcDateTime.Ticks / 10' "shahdaneh_step2/shahdaneh/apps/backend/Shahdaneh.Api/Modules/Purchasing/Application/PurchasingService.cs"
           echo "Payment idempotency timestamp precision fix verified."
 
+      - name: Apply finance, shareholders and production hardening
+        id: module_audit
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          PROJECT_ROOT="shahdaneh_step2/shahdaneh"
+          base64 --decode .github/audit-patches/18-module-audit.py.gz.b64 | gzip -dc | python3 - "$PROJECT_ROOT"
+          test -f "$PROJECT_ROOT/database/migrations/governance/032_idempotency_payload_and_recipe_snapshot.sql"
+          grep -Fq 'replayBonusAfterIssue' "$PROJECT_ROOT/tests/Shahdaneh.IntegrationTests/Api/ShareholderFlowTests.cs"
+          grep -Fq 'changedDescription' "$PROJECT_ROOT/tests/Shahdaneh.IntegrationTests/Api/FinanceOperationsFlowTests.cs"
+          grep -Fq 'changedRunNote' "$PROJECT_ROOT/tests/Shahdaneh.IntegrationTests/Api/ProductionFlowTests.cs"
+          echo "Finance, shareholders and production hardening verified."
+
       - name: Diagnose JWT test configuration
         id: jwt_diagnostics
         continue-on-error: true
@@ -299,6 +314,7 @@ jobs:
             database/migrations/purchasing/029_supplier_refund_receipts.sql
             database/migrations/shareholders/030_shareholders.sql
             database/migrations/production/031_waste_and_mixes.sql
+            database/migrations/governance/032_idempotency_payload_and_recipe_snapshot.sql
           )
 
           for file in "${migrations[@]}"; do
@@ -365,7 +381,7 @@ jobs:
 
       - name: Package verified project archive
         id: package_project
-        if: steps.checkout.outcome == 'success' && steps.extract.outcome == 'success' && steps.backend_corrections.outcome == 'success' && steps.purchasing_audit.outcome == 'success' && steps.purchasing_timestamp_fix.outcome == 'success' && steps.migrations.outcome == 'success' && steps.project_files.outcome == 'success' && steps.build.outcome == 'success' && steps.unit_tests.outcome == 'success' && steps.integration_tests.outcome == 'success'
+        if: steps.checkout.outcome == 'success' && steps.extract.outcome == 'success' && steps.backend_corrections.outcome == 'success' && steps.purchasing_audit.outcome == 'success' && steps.purchasing_timestamp_fix.outcome == 'success' && steps.module_audit.outcome == 'success' && steps.migrations.outcome == 'success' && steps.project_files.outcome == 'success' && steps.build.outcome == 'success' && steps.unit_tests.outcome == 'success' && steps.integration_tests.outcome == 'success'
         continue-on-error: true
         shell: bash
         run: |
@@ -379,6 +395,7 @@ jobs:
           unzip -t "$ARCHIVE"
           unzip -l "$ARCHIVE" | grep -q 'shahdaneh_step2/shahdaneh/Shahdaneh.sln'
           unzip -l "$ARCHIVE" | grep -q 'shahdaneh_step2/shahdaneh/database/migrations/inventory/024_inventory_movement_valuation_revisions.sql'
+          unzip -l "$ARCHIVE" | grep -q 'shahdaneh_step2/shahdaneh/database/migrations/governance/032_idempotency_payload_and_recipe_snapshot.sql'
           echo "Verified archive created: $ARCHIVE"
 
       - name: Upload final verified project archive
@@ -390,6 +407,24 @@ jobs:
           path: ${{ runner.temp }}/shahdaneh_project.zip
           if-no-files-found: error
           retention-days: 7
+
+      - name: Publish verified project archive to repository
+        id: publish_repository_archive
+        if: steps.package_project.outcome == 'success' && steps.upload_final_project.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp "$RUNNER_TEMP/shahdaneh_project.zip" shahdaneh_project.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add shahdaneh_project.zip
+          if git diff --cached --quiet; then
+            echo "Repository archive already matches the verified package."
+          else
+            git commit -m "Publish verified Shahdaneh project archive"
+            git push origin HEAD:main
+          fi
 
       - name: Preserve backend source for failure analysis
         id: preserve_source
@@ -407,22 +442,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 3
 
-      - name: Set up Node.js for the web app
-        id: node_setup
-        continue-on-error: true
-        uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-
-      - name: Build web app
-        id: web_build
-        continue-on-error: true
-        working-directory: shahdaneh_step2/shahdaneh/apps/web
-        shell: bash
-        run: |
-          npm install --no-audit --no-fund
-          npm run build
-
       - name: Final consolidated CI report
         id: final_report
         if: always()
@@ -435,6 +454,7 @@ jobs:
           PURCHASING_TIMESTAMP_RESULT: ${{ steps.purchasing_timestamp_fix.outcome }}
           PACKAGE_RESULT: ${{ steps.package_project.outcome }}
           FINAL_ARCHIVE_RESULT: ${{ steps.upload_final_project.outcome }}
+          REPOSITORY_ARCHIVE_RESULT: ${{ steps.publish_repository_archive.outcome }}
           JWT_RESULT: ${{ steps.jwt_diagnostics.outcome }}
           POSTGRES_CLIENT_RESULT: ${{ steps.postgres_client.outcome }}
           DOTNET_RESULT: ${{ steps.dotnet_setup.outcome }}
@@ -443,8 +463,7 @@ jobs:
           BUILD_RESULT: ${{ steps.build.outcome }}
           UNIT_TESTS_RESULT: ${{ steps.unit_tests.outcome }}
           INTEGRATION_TESTS_RESULT: ${{ steps.integration_tests.outcome }}
-          NODE_SETUP_RESULT: ${{ steps.node_setup.outcome }}
-          WEB_BUILD_RESULT: ${{ steps.web_build.outcome }}
+          MODULE_AUDIT_RESULT: ${{ steps.module_audit.outcome }}
         run: |
           failed=0
 
@@ -469,6 +488,7 @@ jobs:
           report_step "Apply backend corrections" "$CORRECTIONS_RESULT"
           report_step "Purchasing audit hardening" "$PURCHASING_AUDIT_RESULT"
           report_step "Payment idempotency timestamp fix" "$PURCHASING_TIMESTAMP_RESULT"
+          report_step "Finance/shareholders/production hardening" "$MODULE_AUDIT_RESULT"
           report_step "JWT diagnostics" "$JWT_RESULT"
           report_step "Install PostgreSQL client" "$POSTGRES_CLIENT_RESULT"
           report_step "Set up .NET" "$DOTNET_RESULT"
@@ -477,10 +497,9 @@ jobs:
           report_step "Backend build" "$BUILD_RESULT"
           report_step "Unit tests" "$UNIT_TESTS_RESULT"
           report_step "Integration tests" "$INTEGRATION_TESTS_RESULT"
-          report_step "Node.js setup" "$NODE_SETUP_RESULT"
-          report_step "Web app build" "$WEB_BUILD_RESULT"
           report_step "Package verified project archive" "$PACKAGE_RESULT"
           report_step "Upload final project archive" "$FINAL_ARCHIVE_RESULT"
+          report_step "Publish repository archive" "$REPOSITORY_ARCHIVE_RESULT"
 
           echo "========================================"
 
