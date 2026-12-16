@@ -44,7 +44,9 @@ replace_once(
 )
 
 purchases = ROOT / "apps/web/src/app/purchases/page.tsx"
-replace_once(purchases, '"use client";\n\n', '"use client";\n\nimport Link from "next/link";\n')
+purchase_source = purchases.read_text(encoding="utf-8")
+if 'import Link from "next/link";' not in purchase_source:
+    replace_once(purchases, '"use client";\n\n', '"use client";\n\nimport Link from "next/link";\n')
 replace_once(
     purchases,
     """type DraftLine = { productId: string; quantity: string; unitPurchasePrice: string; lineDiscountAmount: string; taxRate: string; isTaxRecoverable: boolean };
@@ -194,8 +196,10 @@ replace_once(stocktaking, load_block, load_block + effect)
 
 
 # Use Next.js navigation from the purchase client component.
-replace_once(purchases, 'import Link from "next/link";',
-             'import Link from "next/link";\nimport { useRouter } from "next/navigation";')
+purchase_source = purchases.read_text(encoding="utf-8")
+if 'import { useRouter } from "next/navigation";' not in purchase_source:
+    replace_once(purchases, 'import Link from "next/link";',
+                 'import Link from "next/link";\nimport { useRouter } from "next/navigation";')
 replace_once(purchases, "export default function PurchasesPage() {",
              "export default function PurchasesPage() {\n  const router = useRouter();")
 replace_once(purchases, 'if (response.status === 401) window.location.href = "/login";',
