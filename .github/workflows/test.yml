@@ -351,14 +351,23 @@ jobs:
               route.write_text(source, encoding="utf-8", newline="")
 
           readme = root / "README.md"
-          readme_text = readme.read_text(encoding="utf-8")
-          old_status = "> وضعیت جاری: تمرکز توسعه و اعتبارسنجی روی Backend و API است. مهاجرت‌های پایگاه داده و آزمون‌های Backend در GitHub Actions اجرا می‌شوند. Web و Mobile تا تکمیل و تأیید ماژول‌های Backend خارج از محدوده CI این مرحله هستند. موفقیت آزمون‌ها به معنی مجوز استقرار در محیط عملیاتی نیست؛ پیش از استقرار، اسرار، پشتیبان‌گیری، تنظیمات زیرساخت و Migrationها باید در محیط مقصد جداگانه بررسی شوند."
-          new_status = "> وضعیت جاری: ماژول‌های Backend و ۳۲ مهاجرت پایگاه داده در GitHub Actions اعتبارسنجی می‌شوند. مرحله اول Web شامل پوسته RTL، داشبورد و صفحات عملیاتی پایه است و با Node.js 26 در CI ساخته می‌شود. تکمیل تجربه وب، آزمون‌های مرورگر، قابلیت Offline/Sync و سپس توسعه Flutter در مراحل بعدی انجام می‌شوند. موفقیت Build و آزمون‌ها به معنی مجوز استقرار عملیاتی نیست؛ اسرار، پشتیبان‌گیری، زیرساخت و Migrationها باید پیش از بهره‌برداری جداگانه بررسی شوند."
-          if old_status in readme_text:
-              readme_text = readme_text.replace(old_status, new_status, 1)
-              readme.write_text(readme_text, encoding="utf-8", newline="")
-          elif new_status not in readme_text:
-              raise SystemExit("Unexpected project README status section; refusing to rewrite it.")
+          readme_lines = readme.read_text(encoding="utf-8").splitlines()
+          section_start = next((i for i, line in enumerate(readme_lines) if line.strip() == "## وضعیت Web"), None)
+          if section_start is None:
+              raise SystemExit("Project README has no Web status section; refusing to rewrite it.")
+          section_end = next((i for i in range(section_start + 1, len(readme_lines)) if readme_lines[i].startswith("## ")), len(readme_lines))
+          web_section = [
+              "## وضعیت Web",
+              "",
+              "مرحله نخست رابط وب شامل پوسته RTL، ناوبری مجوزمحور، داشبورد و صفحات عملیاتی اصلی پیاده‌سازی شده است. Build تولیدی Web با Node.js 26 در GitHub Actions Run 157 موفق شد. تمدید خودکار نشست، کنترل Lint و به‌روزرسانی مستندات در مرحله اعتبارسنجی بعدی قرار دارند.",
+              "",
+              "آزمون مرورگر و End-to-End، تکمیل تجربه وب و قابلیت Offline/Sync در مراحل بعدی انجام می‌شوند. توسعه Flutter نیز تا تکمیل Web متوقف است.",
+              ""
+          ]
+          readme_lines = readme_lines[:section_start] + web_section + readme_lines[section_end:]
+          readme_text = "\\n".join(readme_lines).rstrip() + "\\n"
+          readme_text = readme_text.replace("در GitHub Actions، اجرای شماره ۱۵۰", "در GitHub Actions، اجرای شماره ۱۵۷", 1)
+          readme.write_text(readme_text, encoding="utf-8", newline="")
 
           release = root / "docs/releases/web-phase1.md"
           release_text = release.read_text(encoding="utf-8")
@@ -534,6 +543,13 @@ jobs:
         with:
           node-version: '26'
 
+      - name: Install Web dependencies
+        id: web_dependencies
+        continue-on-error: true
+        working-directory: shahdaneh_step2/shahdaneh/apps/web
+        shell: bash
+        run: npm ci --no-audit --no-fund
+
       - name: Lint web app
         id: web_lint
         continue-on-error: true
@@ -550,13 +566,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm install --no-audit --no-fund
           npm run build
           test -f package-lock.json
 
       - name: Package verified project archive
         id: package_project
-        if: steps.checkout.outcome == 'success' && steps.extract.outcome == 'success' && steps.backend_corrections.outcome == 'success' && steps.purchasing_audit.outcome == 'success' && steps.purchasing_timestamp_fix.outcome == 'success' && steps.module_audit.outcome == 'success' && steps.web_phase1.outcome == 'success' && steps.web_session_refresh.outcome == 'success' && steps.node_setup.outcome == 'success' && steps.web_lint.outcome == 'success' && steps.web_build.outcome == 'success' && steps.migrations.outcome == 'success' && steps.project_files.outcome == 'success' && steps.build.outcome == 'success' && steps.unit_tests.outcome == 'success' && steps.integration_tests.outcome == 'success'
+        if: steps.checkout.outcome == 'success' && steps.extract.outcome == 'success' && steps.backend_corrections.outcome == 'success' && steps.purchasing_audit.outcome == 'success' && steps.purchasing_timestamp_fix.outcome == 'success' && steps.module_audit.outcome == 'success' && steps.web_phase1.outcome == 'success' && steps.web_session_refresh.outcome == 'success' && steps.node_setup.outcome == 'success' && steps.web_dependencies.outcome == 'success' && steps.web_lint.outcome == 'success' && steps.web_build.outcome == 'success' && steps.migrations.outcome == 'success' && steps.project_files.outcome == 'success' && steps.build.outcome == 'success' && steps.unit_tests.outcome == 'success' && steps.integration_tests.outcome == 'success'
         continue-on-error: true
         shell: bash
         run: |
@@ -643,6 +658,7 @@ jobs:
           MODULE_AUDIT_RESULT: ${{ steps.module_audit.outcome }}
           WEB_PHASE1_RESULT: ${{ steps.web_phase1.outcome }}
           WEB_SESSION_REFRESH_RESULT: ${{ steps.web_session_refresh.outcome }}
+          WEB_DEPENDENCIES_RESULT: ${{ steps.web_dependencies.outcome }}
           WEB_LINT_RESULT: ${{ steps.web_lint.outcome }}
           NODE_SETUP_RESULT: ${{ steps.node_setup.outcome }}
           WEB_BUILD_RESULT: ${{ steps.web_build.outcome }}
@@ -673,6 +689,7 @@ jobs:
           report_step "Finance/shareholders/production hardening" "$MODULE_AUDIT_RESULT"
           report_step "Apply Web phase-one source" "$WEB_PHASE1_RESULT"
           report_step "Web session refresh and documentation" "$WEB_SESSION_REFRESH_RESULT"
+          report_step "Install Web dependencies" "$WEB_DEPENDENCIES_RESULT"
           report_step "Web lint" "$WEB_LINT_RESULT"
           report_step "JWT diagnostics" "$JWT_RESULT"
           report_step "Install PostgreSQL client" "$POSTGRES_CLIENT_RESULT"
