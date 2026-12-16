@@ -407,6 +407,22 @@ jobs:
           if-no-files-found: warn
           retention-days: 3
 
+      - name: Set up Node.js for the web app
+        id: node_setup
+        continue-on-error: true
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Build web app
+        id: web_build
+        continue-on-error: true
+        working-directory: shahdaneh_step2/shahdaneh/apps/web
+        shell: bash
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
       - name: Final consolidated CI report
         id: final_report
         if: always()
@@ -427,6 +443,8 @@ jobs:
           BUILD_RESULT: ${{ steps.build.outcome }}
           UNIT_TESTS_RESULT: ${{ steps.unit_tests.outcome }}
           INTEGRATION_TESTS_RESULT: ${{ steps.integration_tests.outcome }}
+          NODE_SETUP_RESULT: ${{ steps.node_setup.outcome }}
+          WEB_BUILD_RESULT: ${{ steps.web_build.outcome }}
         run: |
           failed=0
 
@@ -459,6 +477,8 @@ jobs:
           report_step "Backend build" "$BUILD_RESULT"
           report_step "Unit tests" "$UNIT_TESTS_RESULT"
           report_step "Integration tests" "$INTEGRATION_TESTS_RESULT"
+          report_step "Node.js setup" "$NODE_SETUP_RESULT"
+          report_step "Web app build" "$WEB_BUILD_RESULT"
           report_step "Package verified project archive" "$PACKAGE_RESULT"
           report_step "Upload final project archive" "$FINAL_ARCHIVE_RESULT"
 
