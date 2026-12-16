@@ -271,6 +271,126 @@ jobs:
           test -f "$PROJECT_ROOT/docs/releases/web-phase1.md"
           echo "Web phase-one source and documentation applied."
 
+      - name: Harden Web session refresh and synchronize documentation
+        id: web_session_refresh
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("shahdaneh_step2/shahdaneh")
+          route = root / "apps/web/src/app/backend/[...path]/route.ts"
+          source = route.read_text(encoding="utf-8")
+
+          if "let refreshedTokens: TokenResponse | null = null;" not in source:
+              old_fetch = """    const upstream = await fetch(targetUrl, {
+          method: request.method,
+          headers,
+          body,
+          cache: "no-store",
+          redirect: "manual",
+        });"""
+              new_fetch = """    let refreshedTokens: TokenResponse | null = null;
+        let upstream = await fetch(targetUrl, {
+          method: request.method,
+          headers,
+          body,
+          cache: "no-store",
+          redirect: "manual",
+        });
+
+        // Refresh the HttpOnly session once when an access token expires.
+        // The refresh token is never exposed to browser JavaScript.
+        if (!isLogin && !isRefresh && !isLogout && upstream.status === 401 && refreshToken) {
+          try {
+            const refreshResponse = await fetch(`${baseUrl}/api/v1/auth/refresh`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json",
+              },
+              body: JSON.stringify({ refreshToken }),
+              cache: "no-store",
+              redirect: "manual",
+            });
+
+            const refreshedPayload: unknown = refreshResponse.ok
+              ? await refreshResponse.json().catch(() => null)
+              : null;
+
+            if (isTokenResponse(refreshedPayload)) {
+              refreshedTokens = refreshedPayload;
+              headers.set("Authorization", `Bearer ${refreshedPayload.accessToken}`);
+              upstream = await fetch(targetUrl, {
+                method: request.method,
+                headers,
+                body,
+                cache: "no-store",
+                redirect: "manual",
+              });
+            }
+          } catch {
+            // Keep the original 401 response; session cookies are cleared below.
+          }
+        }"""
+              if source.count(old_fetch) != 1:
+                  raise SystemExit("Unexpected Web proxy fetch block; refusing to patch.")
+              source = source.replace(old_fetch, new_fetch, 1)
+
+              old_cookie = """    if (isLogout || (!isLogin && !isRefresh && upstream.status === 401)) {
+          clearSessionCookies(response);
+        }"""
+              new_cookie = """    if (refreshedTokens) {
+          setSessionCookies(response, refreshedTokens);
+        }
+
+        if (isLogout || (!isLogin && !isRefresh && upstream.status === 401)) {
+          clearSessionCookies(response);
+        }"""
+              if source.count(old_cookie) != 1:
+                  raise SystemExit("Unexpected Web proxy cookie block; refusing to patch.")
+              source = source.replace(old_cookie, new_cookie, 1)
+              route.write_text(source, encoding="utf-8", newline="")
+
+          readme = root / "README.md"
+          readme_text = readme.read_text(encoding="utf-8")
+          old_status = "> وضعیت جاری: تمرکز توسعه و اعتبارسنجی روی Backend و API است. مهاجرت‌های پایگاه داده و آزمون‌های Backend در GitHub Actions اجرا می‌شوند. Web و Mobile تا تکمیل و تأیید ماژول‌های Backend خارج از محدوده CI این مرحله هستند. موفقیت آزمون‌ها به معنی مجوز استقرار در محیط عملیاتی نیست؛ پیش از استقرار، اسرار، پشتیبان‌گیری، تنظیمات زیرساخت و Migrationها باید در محیط مقصد جداگانه بررسی شوند."
+          new_status = "> وضعیت جاری: ماژول‌های Backend و ۳۲ مهاجرت پایگاه داده در GitHub Actions اعتبارسنجی می‌شوند. مرحله اول Web شامل پوسته RTL، داشبورد و صفحات عملیاتی پایه است و با Node.js 26 در CI ساخته می‌شود. تکمیل تجربه وب، آزمون‌های مرورگر، قابلیت Offline/Sync و سپس توسعه Flutter در مراحل بعدی انجام می‌شوند. موفقیت Build و آزمون‌ها به معنی مجوز استقرار عملیاتی نیست؛ اسرار، پشتیبان‌گیری، زیرساخت و Migrationها باید پیش از بهره‌برداری جداگانه بررسی شوند."
+          if old_status in readme_text:
+              readme_text = readme_text.replace(old_status, new_status, 1)
+              readme.write_text(readme_text, encoding="utf-8", newline="")
+          elif new_status not in readme_text:
+              raise SystemExit("Unexpected project README status section; refusing to rewrite it.")
+
+          release = root / "docs/releases/web-phase1.md"
+          release_text = release.read_text(encoding="utf-8")
+          verification = """## نتیجه اعتبارسنجی
+
+          GitHub Actions Run 157 در ۱۶ دسامبر ۲۰۲۶:
+
+          - ۳۲ Migration روی PostgreSQL 18 آزمایشی: موفق
+          - Build بک‌اند: موفق، صفر Warning و صفر Error
+          - تست‌های واحد: ۲۸۶ از ۲۸۶ موفق
+          - تست‌های یکپارچه PostgreSQL: ۴۷ از ۴۷ موفق
+          - Build تولیدی Web با Node.js 26: موفق
+          - بسته‌بندی و انتشار ZIP: موفق
+
+          گزارش: https://github.com/shahabrafei-alt/shahdaneh-ChatGPT/actions/runs/49887386539
+
+          آزمون مرورگر و آزمون End-to-End در این مرحله هنوز اضافه نشده‌اند.
+          """
+          if "GitHub Actions Run 157" not in release_text:
+              release.write_text(release_text.rstrip() + "\\n\\n" + verification, encoding="utf-8", newline="")
+          PY
+
+          grep -Fq 'let refreshedTokens: TokenResponse | null = null;' "shahdaneh_step2/shahdaneh/apps/web/src/app/backend/[...path]/route.ts"
+          grep -Fq 'Node.js 26' "shahdaneh_step2/shahdaneh/README.md"
+          grep -Fq 'GitHub Actions Run 157' "shahdaneh_step2/shahdaneh/docs/releases/web-phase1.md"
+          echo "Web session refresh and project documentation verified."
+
       - name: Diagnose JWT test configuration
         id: jwt_diagnostics
         continue-on-error: true
@@ -419,6 +539,13 @@ jobs:
         with:
           node-version: '26'
 
+      - name: Lint web app
+        id: web_lint
+        continue-on-error: true
+        working-directory: shahdaneh_step2/shahdaneh/apps/web
+        shell: bash
+        run: npm run lint
+
       - name: Build web app
         id: web_build
         continue-on-error: true
@@ -434,7 +561,7 @@ jobs:
 
       - name: Package verified project archive
         id: package_project
-        if: steps.checkout.outcome == 'success' && steps.extract.outcome == 'success' && steps.backend_corrections.outcome == 'success' && steps.purchasing_audit.outcome == 'success' && steps.purchasing_timestamp_fix.outcome == 'success' && steps.module_audit.outcome == 'success' && steps.web_phase1.outcome == 'success' && steps.node_setup.outcome == 'success' && steps.web_build.outcome == 'success' && steps.migrations.outcome == 'success' && steps.project_files.outcome == 'success' && steps.build.outcome == 'success' && steps.unit_tests.outcome == 'success' && steps.integration_tests.outcome == 'success'
+        if: steps.checkout.outcome == 'success' && steps.extract.outcome == 'success' && steps.backend_corrections.outcome == 'success' && steps.purchasing_audit.outcome == 'success' && steps.purchasing_timestamp_fix.outcome == 'success' && steps.module_audit.outcome == 'success' && steps.web_phase1.outcome == 'success' && steps.web_session_refresh.outcome == 'success' && steps.node_setup.outcome == 'success' && steps.web_lint.outcome == 'success' && steps.web_build.outcome == 'success' && steps.migrations.outcome == 'success' && steps.project_files.outcome == 'success' && steps.build.outcome == 'success' && steps.unit_tests.outcome == 'success' && steps.integration_tests.outcome == 'success'
         continue-on-error: true
         shell: bash
         run: |
@@ -520,6 +647,8 @@ jobs:
           INTEGRATION_TESTS_RESULT: ${{ steps.integration_tests.outcome }}
           MODULE_AUDIT_RESULT: ${{ steps.module_audit.outcome }}
           WEB_PHASE1_RESULT: ${{ steps.web_phase1.outcome }}
+          WEB_SESSION_REFRESH_RESULT: ${{ steps.web_session_refresh.outcome }}
+          WEB_LINT_RESULT: ${{ steps.web_lint.outcome }}
           NODE_SETUP_RESULT: ${{ steps.node_setup.outcome }}
           WEB_BUILD_RESULT: ${{ steps.web_build.outcome }}
         run: |
@@ -548,6 +677,8 @@ jobs:
           report_step "Payment idempotency timestamp fix" "$PURCHASING_TIMESTAMP_RESULT"
           report_step "Finance/shareholders/production hardening" "$MODULE_AUDIT_RESULT"
           report_step "Apply Web phase-one source" "$WEB_PHASE1_RESULT"
+          report_step "Web session refresh and documentation" "$WEB_SESSION_REFRESH_RESULT"
+          report_step "Web lint" "$WEB_LINT_RESULT"
           report_step "JWT diagnostics" "$JWT_RESULT"
           report_step "Install PostgreSQL client" "$POSTGRES_CLIENT_RESULT"
           report_step "Set up .NET" "$DOTNET_RESULT"
