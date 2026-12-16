@@ -409,6 +409,7 @@ jobs:
           test "$(grep -c '^import Link from "next/link";' "shahdaneh_step2/shahdaneh/apps/web/src/app/purchases/page.tsx")" -eq 1
           grep -Fq 'router.replace("/login")' "shahdaneh_step2/shahdaneh/apps/web/src/app/purchases/page.tsx"
           grep -Fq 'import { useRouter } from "next/navigation";' "shahdaneh_step2/shahdaneh/apps/web/src/app/purchases/page.tsx"
+          test "$(grep -c 'const router = useRouter();' "shahdaneh_step2/shahdaneh/apps/web/src/app/purchases/page.tsx")" -eq 1
           grep -Fq 'const refresh = useCallback' "shahdaneh_step2/shahdaneh/apps/web/src/app/shareholders/page.tsx"
           test -f "shahdaneh_step2/shahdaneh/apps/web/eslint.config.mjs"
           grep -Fq 'let refreshedTokens: TokenResponse | null = null;' "shahdaneh_step2/shahdaneh/apps/web/src/app/backend/[...path]/route.ts"
