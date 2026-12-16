@@ -282,6 +282,18 @@ jobs:
           from pathlib import Path
 
           root = Path("shahdaneh_step2/shahdaneh")
+          eslint_config = root / "apps/web/eslint.config.mjs"
+          if not eslint_config.exists():
+              eslint_config.write_text("""import { defineConfig, globalIgnores } from "eslint/config";
+          import nextVitals from "eslint-config-next/core-web-vitals";
+          import nextTs from "eslint-config-next/typescript";
+
+          export default defineConfig([
+            ...nextVitals,
+            ...nextTs,
+            globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts"])
+          ]);
+          """, encoding="utf-8", newline="")
           route = root / "apps/web/src/app/backend/[...path]/route.ts"
           source = route.read_text(encoding="utf-8")
 
@@ -390,6 +402,7 @@ jobs:
               release.write_text(release_text.rstrip() + chr(10) * 2 + verification, encoding="utf-8", newline="")
           PY
 
+          test -f "shahdaneh_step2/shahdaneh/apps/web/eslint.config.mjs"
           grep -Fq 'let refreshedTokens: TokenResponse | null = null;' "shahdaneh_step2/shahdaneh/apps/web/src/app/backend/[...path]/route.ts"
           grep -Fq 'Node.js 26' "shahdaneh_step2/shahdaneh/README.md"
           grep -Fq 'GitHub Actions Run 157' "shahdaneh_step2/shahdaneh/docs/releases/web-phase1.md"
