@@ -286,70 +286,65 @@ jobs:
           source = route.read_text(encoding="utf-8")
 
           if "let refreshedTokens: TokenResponse | null = null;" not in source:
-              old_fetch = """    const upstream = await fetch(targetUrl, {
-          method: request.method,
-          headers,
-          body,
-          cache: "no-store",
-          redirect: "manual",
-        });"""
-              new_fetch = """    let refreshedTokens: TokenResponse | null = null;
-        let upstream = await fetch(targetUrl, {
-          method: request.method,
-          headers,
-          body,
-          cache: "no-store",
-          redirect: "manual",
-        });
-
-        // Refresh the HttpOnly session once when an access token expires.
-        // The refresh token is never exposed to browser JavaScript.
-        if (!isLogin && !isRefresh && !isLogout && upstream.status === 401 && refreshToken) {
-          try {
-            const refreshResponse = await fetch(`${baseUrl}/api/v1/auth/refresh`, {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                Accept: "application/json",
-              },
-              body: JSON.stringify({ refreshToken }),
-              cache: "no-store",
-              redirect: "manual",
-            });
-
-            const refreshedPayload: unknown = refreshResponse.ok
-              ? await refreshResponse.json().catch(() => null)
-              : null;
-
-            if (isTokenResponse(refreshedPayload)) {
-              refreshedTokens = refreshedPayload;
-              headers.set("Authorization", `Bearer ${refreshedPayload.accessToken}`);
-              upstream = await fetch(targetUrl, {
-                method: request.method,
-                headers,
-                body,
-                cache: "no-store",
-                redirect: "manual",
-              });
-            }
-          } catch {
-            // Keep the original 401 response; session cookies are cleared below.
-          }
-        }"""
+              old_fetch = (
+                  "    const upstream = await fetch(targetUrl, {\n"
+                  "      method: request.method,\n"
+                  "      headers,\n"
+                  "      body,\n"
+                  "      cache: \"no-store\",\n"
+                  "      redirect: \"manual\",\n"
+                  "    });"
+              )
+              new_fetch = (
+                  "    let refreshedTokens: TokenResponse | null = null;\n"
+                  "    let upstream = await fetch(targetUrl, {\n"
+                  "      method: request.method,\n"
+                  "      headers,\n"
+                  "      body,\n"
+                  "      cache: \"no-store\",\n"
+                  "      redirect: \"manual\",\n"
+                  "    });\n\n"
+                  "    // Refresh the HttpOnly session once when an access token expires.\n"
+                  "    // The refresh token is never exposed to browser JavaScript.\n"
+                  "    if (!isLogin && !isRefresh && !isLogout && upstream.status === 401 && refreshToken) {\n"
+                  "      try {\n"
+                  "        const refreshResponse = await fetch(`${baseUrl}/api/v1/auth/refresh`, {\n"
+                  "          method: \"POST\",\n"
+                  "          headers: { \"Content-Type\": \"application/json\", Accept: \"application/json\" },\n"
+                  "          body: JSON.stringify({ refreshToken }),\n"
+                  "          cache: \"no-store\",\n"
+                  "          redirect: \"manual\",\n"
+                  "        });\n\n"
+                  "        const refreshedPayload: unknown = refreshResponse.ok\n"
+                  "          ? await refreshResponse.json().catch(() => null)\n"
+                  "          : null;\n\n"
+                  "        if (isTokenResponse(refreshedPayload)) {\n"
+                  "          refreshedTokens = refreshedPayload;\n"
+                  "          headers.set(\"Authorization\", `Bearer ${refreshedPayload.accessToken}`);\n"
+                  "          upstream = await fetch(targetUrl, { method: request.method, headers, body, cache: \"no-store\", redirect: \"manual\" });\n"
+                  "        }\n"
+                  "      } catch {\n"
+                  "        // Keep the original 401; the session cookies are cleared below.\n"
+                  "      }\n"
+                  "    }"
+              )
               if source.count(old_fetch) != 1:
                   raise SystemExit("Unexpected Web proxy fetch block; refusing to patch.")
               source = source.replace(old_fetch, new_fetch, 1)
 
-              old_cookie = """    if (isLogout || (!isLogin && !isRefresh && upstream.status === 401)) {
-          clearSessionCookies(response);
-        }"""
-              new_cookie = """    if (refreshedTokens) {
-          setSessionCookies(response, refreshedTokens);
-        }
-
-        if (isLogout || (!isLogin && !isRefresh && upstream.status === 401)) {
-          clearSessionCookies(response);
-        }"""
+              old_cookie = (
+                  "    if (isLogout || (!isLogin && !isRefresh && upstream.status === 401)) {\n"
+                  "      clearSessionCookies(response);\n"
+                  "    }"
+              )
+              new_cookie = (
+                  "    if (refreshedTokens) {\n"
+                  "      setSessionCookies(response, refreshedTokens);\n"
+                  "    }\n\n"
+                  "    if (isLogout || (!isLogin && !isRefresh && upstream.status === 401)) {\n"
+                  "      clearSessionCookies(response);\n"
+                  "    }"
+              )
               if source.count(old_cookie) != 1:
                   raise SystemExit("Unexpected Web proxy cookie block; refusing to patch.")
               source = source.replace(old_cookie, new_cookie, 1)
@@ -383,7 +378,7 @@ jobs:
           آزمون مرورگر و آزمون End-to-End در این مرحله هنوز اضافه نشده‌اند.
           """
           if "GitHub Actions Run 157" not in release_text:
-              release.write_text(release_text.rstrip() + "\\n\\n" + verification, encoding="utf-8", newline="")
+              release.write_text(release_text.rstrip() + chr(10) * 2 + verification, encoding="utf-8", newline="")
           PY
 
           grep -Fq 'let refreshedTokens: TokenResponse | null = null;' "shahdaneh_step2/shahdaneh/apps/web/src/app/backend/[...path]/route.ts"
