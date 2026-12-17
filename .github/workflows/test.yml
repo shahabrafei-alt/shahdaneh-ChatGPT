@@ -626,6 +626,30 @@ jobs:
           flutter analyze --no-fatal-infos
           flutter test
 
+      - name: Build Android APK
+        id: mobile_apk
+        if: steps.mobile_checks.outcome == 'success'
+        continue-on-error: true
+        working-directory: shahdaneh_step2/shahdaneh/apps/mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter build apk --release \
+            --dart-define=SHAHDANEH_API_BASE_URL=https://shahdaneh-chatgpt-production.up.railway.app \
+            --dart-define=SHAHDANEH_BUSINESS_ID=25a5e2a2-0acf-4435-8fe9-30df7a885af7
+          test -f build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Upload Android APK
+        id: mobile_apk_upload
+        if: steps.mobile_apk.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: shahdaneh-android-apk
+          path: shahdaneh_step2/shahdaneh/apps/mobile/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Package verified project archive
         id: package_project
         if: steps.checkout.outcome == 'success' && steps.extract.outcome == 'success' && steps.backend_corrections.outcome == 'success' && steps.purchasing_audit.outcome == 'success' && steps.purchasing_timestamp_fix.outcome == 'success' && steps.module_audit.outcome == 'success' && steps.web_phase1.outcome == 'success' && steps.web_session_refresh.outcome == 'success' && steps.node_setup.outcome == 'success' && steps.web_dependencies.outcome == 'success' && steps.web_lint.outcome == 'success' && steps.web_build.outcome == 'success' && steps.migrations.outcome == 'success' && steps.project_files.outcome == 'success' && steps.build.outcome == 'success' && steps.unit_tests.outcome == 'success' && steps.integration_tests.outcome == 'success'
@@ -721,6 +745,8 @@ jobs:
           WEB_BUILD_RESULT: ${{ steps.web_build.outcome }}
           FLUTTER_SETUP_RESULT: ${{ steps.flutter_setup.outcome }}
           MOBILE_CHECKS_RESULT: ${{ steps.mobile_checks.outcome }}
+          MOBILE_APK_RESULT: ${{ steps.mobile_apk.outcome }}
+          MOBILE_APK_UPLOAD_RESULT: ${{ steps.mobile_apk_upload.outcome }}
         run: |
           failed=0
 
@@ -762,6 +788,8 @@ jobs:
           report_step "Web production build" "$WEB_BUILD_RESULT"
           report_step "Set up Flutter" "$FLUTTER_SETUP_RESULT"
           report_step "Mobile analyze and tests" "$MOBILE_CHECKS_RESULT"
+          report_step "Build Android APK" "$MOBILE_APK_RESULT"
+          report_step "Upload Android APK" "$MOBILE_APK_UPLOAD_RESULT"
           report_step "Package verified project archive" "$PACKAGE_RESULT"
           report_step "Upload final project archive" "$FINAL_ARCHIVE_RESULT"
           report_step "Publish repository archive" "$REPOSITORY_ARCHIVE_RESULT"
