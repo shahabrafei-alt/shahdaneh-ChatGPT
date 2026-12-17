@@ -566,6 +566,19 @@ jobs:
         with:
           node-version: '26'
 
+      - name: Upload Web source snapshot for lint remediation
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: web-source-lint-remediation
+          path: |
+            shahdaneh_step2/shahdaneh/apps/web/src
+            shahdaneh_step2/shahdaneh/apps/web/eslint.config.mjs
+            shahdaneh_step2/shahdaneh/apps/web/package.json
+            shahdaneh_step2/shahdaneh/apps/web/tsconfig.json
+          if-no-files-found: error
+          retention-days: 3
+
       - name: Install Web dependencies
         id: web_dependencies
         continue-on-error: true
