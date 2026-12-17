@@ -662,7 +662,7 @@ jobs:
           ARCHIVE="$RUNNER_TEMP/shahdaneh_project.zip"
           rm -f "$ARCHIVE"
           zip -qr "$ARCHIVE" shahdaneh_step2 \
-            -x '*/bin/*' '*/obj/*' '*/TestResults/*' '*/.vs/*' '*/.git/*' '*/node_modules/*' '*/.next/*' '*/out/*'
+            -x '*/bin/*' '*/obj/*' '*/TestResults/*' '*/.vs/*' '*/.git/*' '*/node_modules/*' '*/.next/*' '*/out/*' '*/apps/mobile/build/*' '*/apps/mobile/.dart_tool/*' '*/apps/mobile/android/.gradle/*'
           unzip -t "$ARCHIVE"
           unzip -l "$ARCHIVE" | grep -q 'shahdaneh_step2/shahdaneh/Shahdaneh.sln'
           unzip -l "$ARCHIVE" | grep -q 'shahdaneh_step2/shahdaneh/database/migrations/inventory/024_inventory_movement_valuation_revisions.sql'
