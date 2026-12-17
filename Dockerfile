@@ -1,4 +1,3 @@
-
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 
 WORKDIR /src
@@ -7,9 +6,9 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends unzip \
     && rm -rf /var/lib/apt/lists/*
 
-COPY shahdaneh_step2.zip ./shahdaneh_step2.zip
+COPY shahdaneh_project.zip ./shahdaneh_project.zip
 
-RUN unzip -q ./shahdaneh_step2.zip -d /src
+RUN unzip -q ./shahdaneh_project.zip -d /src
 
 WORKDIR /src/shahdaneh_step2/shahdaneh/apps/backend/Shahdaneh.Api
 
@@ -34,6 +33,8 @@ COPY --from=build \
     /src/shahdaneh_step2/shahdaneh/database/migrations \
     /app/migrations
 
+COPY docker-entrypoint.sh /app/docker-entrypoint.sh
+
 EXPOSE 8080
 
-ENTRYPOINT ["sh", "-c", "dotnet Shahdaneh.Api.dll --urls http://0.0.0.0:${PORT:-8080}"]
+ENTRYPOINT ["sh", "/app/docker-entrypoint.sh"]
