@@ -1,0 +1,24 @@
+FROM node:26-alpine
+
+RUN apk add --no-cache unzip
+
+WORKDIR /src
+
+COPY shahdaneh_project.zip ./shahdaneh_project.zip
+
+RUN unzip -q ./shahdaneh_project.zip -d /src
+
+WORKDIR /src/shahdaneh_step2/shahdaneh/apps/web
+
+ENV NEXT_TELEMETRY_DISABLED=1
+
+RUN npm ci
+
+RUN npm run build
+
+ENV NODE_ENV=production
+ENV HOSTNAME=0.0.0.0
+
+EXPOSE 8080
+
+CMD ["sh", "-c", "node_modules/.bin/next start -H 0.0.0.0 -p ${PORT:-8080}"]
